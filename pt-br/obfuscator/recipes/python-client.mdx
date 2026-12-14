@@ -1,0 +1,88 @@
+---
+title: "Cliente Python"
+description: "Um cliente mínimo em Python 3, só com a biblioteca padrão, para copiar e colar."
+order: 90
+---
+
+Não há pacote para instalar. Salve como `awo.py`. Ele usa só a biblioteca padrão, lê a chave de `AW_KEY` e repete sozinho em `429`, `502`, `503` e `504`.
+
+<Callout type="warn" title="Só no servidor">
+Não use a chave em código que roda no cliente. Veja [Segurança](/obfuscator/getting-started/security).
+</Callout>
+
+```py
+# awo.py: cliente mínimo da API do ofuscador
+import json, os, time, urllib.error, urllib.request
+
+API = "https://api.anotherware.net/obf/v1"
+
+class ErroDaAPI(Exception):
+    def __init__(self, status, body):
+        super().__init__(f"{status}: {body.get('error')}")
+        self.status, self.code = status, body.get("code")
+        self.job_id, self.refunded = body.get("job_id"), body.get("refunded", False)
+
+class Cliente:
+    def __init__(self, chave=None):
+        self.chave = chave or os.environ["AW_KEY"]
+
+    def _chamar(self, metodo, caminho, corpo=None):
+        req = urllib.request.Request(
+            API + caminho, method=metodo,
+            data=None if corpo is None else json.dumps(corpo).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.chave}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=70) as r:
+                return json.load(r)["data"]
+        except urllib.error.HTTPError as e:
+            try:
+                body = json.load(e)
+            except ValueError:
+                body = {"error": e.reason}
+            raise ErroDaAPI(e.code, body) from None
+
+    def ofuscar(self, source, preset="strong", tentativas=4, **opcoes):
+        for i in range(tentativas):
+            try:
+                return self._chamar("POST", "/jobs", {"source": source, "preset": preset, **opcoes})
+            except ErroDaAPI as e:
+                if e.status not in (429, 502, 503, 504) or i + 1 == tentativas:
+                    raise
+                time.sleep(2 ** i)
+
+    def job(self, job_id):       return self._chamar("GET", f"/jobs/{job_id}")
+    def resultado(self, job_id): return self._chamar("GET", f"/jobs/{job_id}/result")
+    def uso(self):               return self._chamar("GET", "/usage")
+
+if __name__ == "__main__":
+    aw = Cliente()
+    print("Cota restante:", aw.uso()["quota"]["remaining"])
+    with open("meu_script.lua", encoding="utf-8") as f:
+        job = aw.ofuscar(f.read(), "strong")
+    with open("meu_script.obf.lua", "w", encoding="utf-8") as f:
+        f.write(job["output"])
+    print("Pronto. Job", job["job_id"], "cobrou", job["charge"])
+```
+
+O `timeout=70` é maior que o limite de 55 segundos de uma ofuscação (valor atual, em teste).
+
+Exemplo, com tratamento de erros:
+
+```py
+from awo import Cliente, ErroDaAPI
+
+aw = Cliente()
+try:
+    job = aw.ofuscar('print("oi")', "balanced", seed=2026)
+    print(job["output"])
+except ErroDaAPI as e:
+    print(e.status, e.code, e.refunded)
+    if e.status == 403 and e.code == "AW403":
+        print("Este preset passa do seu plano.")
+    elif e.status == 422:
+        print("Erro de sintaxe:", e)
+    if e.refunded:
+        print("(a cobrança já foi devolvida)")
+```
+
+Veja também o [cliente JavaScript](/obfuscator/recipes/javascript-client) e [Erros e repetição](/obfuscator/getting-started/errors-and-retries).

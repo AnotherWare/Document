@@ -1,0 +1,202 @@
+---
+title: "AW_ATTRIBUTES"
+description: "Groups the attributes of one file or function, as its first statement."
+order: 10
+---
+
+```luau
+void AW_ATTRIBUTES(attribute: attribute call, ...)
+```
+Groups the attributes of the file or function where it is the first statement. Aliases: `LPH_ATTRIBUTES`.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: minimum, balanced, strong, maximum.
+
+## Arguments
+| Argument | Type | Description |
+|---|---|---|
+| attribute | attribute call | At least one of `AW_VM`, `AW_PRESET`, `AW_OPTIMIZE`, `AW_TRANSFORM`, `AW_INLINE`, `AW_UNROLL`, `AW_ERROR_HANDLING`, each with its arguments in parentheses. |
+
+## Returns
+Nothing. The container is removed from the output and its lines stay empty, so no line number moves.
+
+## Examples
+### File and function attributes
+A file-wide choice at the top, and a choice for one function at the top of its body.
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG))
+
+local function total(n)
+    AW_ATTRIBUTES(AW_UNROLL(true))
+    local s = 0
+    for i = 1, 4 do
+        s = s + i * n
+    end
+    return s
+end
+
+print(total(10))
+```
+```txt output Output (preset strong)
+100
+```
+
+</Tab>
+</Tabs>
+
+### After the shim block
+A script that also runs without obfuscation keeps its shim block above the container.
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_ATTRIBUTES = function() end
+    AW_VM = function() end
+end
+AW_ATTRIBUTES(AW_VM(STRONG))
+
+print("obfuscated:", AW_OBFUSCATED == true)
+```
+```txt output Output (preset strong)
+obfuscated:	true
+```
+
+</Tab>
+</Tabs>
+
+### LPH alias with a semicolon
+A script written for LPH keeps its container name and its trailing `;`.
+<Tabs>
+<Tab value="Luau">
+
+```luau
+LPH_ATTRIBUTES(AW_VM(STRONG));
+
+local t = {}
+for i = 1, 3 do
+    t[#t + 1] = "n" .. i
+end
+print(table.concat(t, ","))
+```
+```txt output Output (preset strong)
+n1,n2,n3
+```
+
+</Tab>
+</Tabs>
+
+## Good usage
+### Put file choices in the file container
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG))
+```
+`AW_VM`, `AW_PRESET` and `AW_OPTIMIZE` change the whole build, so they belong to the container at the top of the file.
+
+### One container per scope, every attribute inside it
+```luau
+local function total(n)
+    AW_ATTRIBUTES(AW_UNROLL(true))
+    -- body
+end
+```
+Write each attribute once, as an argument of the container of the scope it applies to.
+
+### Keep the shim block above the container
+```luau
+if not AW_OBFUSCATED then
+    AW_ATTRIBUTES = function() end
+    AW_VM = function() end
+end
+AW_ATTRIBUTES(AW_VM(STRONG))
+```
+The block is deleted before the check, so the container is still the first statement. Assign the shim names as globals, never with `local`.
+
+## Bad usage
+### Container after other code
+```luau
+local x = 1
+AW_ATTRIBUTES(AW_VM(STRONG))
+
+print(x)
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_ATTRIBUTES fora do início de uma função ou do arquivo (regra: só o primeiro statement, `AW_ATTRIBUTES(AW_VM(..), ..)`)
+```
+Fix: move the container to the first line of the file or of the function body.
+
+### Attribute written loose
+```luau
+AW_VM(STRONG)
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_VM usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_VM(..))`)
+```
+Fix: `AW_ATTRIBUTES(AW_VM(STRONG))`.
+
+### The same attribute twice
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG), AW_VM(DEFAULT))
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_VM repetido no mesmo AW_ATTRIBUTES (regra: cada atributo uma vez por contêiner)
+```
+Fix: keep one `AW_VM` with the mode you want.
+
+### Attribute without parentheses
+```luau
+AW_ATTRIBUTES(AW_VM)
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ATTRIBUTES: cada argumento deve ser uma chamada de atributo (AW_VM, AW_PRESET, AW_OPTIMIZE, AW_TRANSFORM, AW_INLINE, AW_UNROLL, AW_ERROR_HANDLING)
+```
+Fix: give the attribute its argument, `AW_ATTRIBUTES(AW_VM(STRONG))`.
+
+## Rules
+- First statement of the file or of a function body. Only an `if not AW_OBFUSCATED then` shim block may come before it.
+- A trailing `;` is accepted.
+- At least one attribute; each attribute once per container.
+- Inside the container the attributes keep their `AW_` names, also with `LPH_ATTRIBUTES`.
+- Each function (`local function`, `function t.f`, `function t:m`, anonymous function) is its own scope.
+- With several faulty attributes, the build reports one error at a time, not always the first one written.
+- If your script declares or assigns `AW_ATTRIBUTES`, the name is yours and the obfuscator leaves it alone.
+
+## Errors
+| Message | When |
+|---|---|
+| ``AW_ATTRIBUTES fora do início de uma função ou do arquivo (regra: só o primeiro statement, `AW_ATTRIBUTES(AW_VM(..), ..)`)`` | The container is not the first statement. |
+| ``AW_ATTRIBUTES usado fora de chamada direta (regra: só como primeiro statement de uma função ou do arquivo, `AW_ATTRIBUTES(AW_VM(..), ..)`)`` | The name used as a value or with `:method`. |
+| ``AW_ATTRIBUTES exige ao menos um atributo entre parênteses (`AW_ATTRIBUTES(AW_VM(..), ..)`)`` | Empty container, or a string without parentheses (`AW_ATTRIBUTES "x"`). |
+| `AW_ATTRIBUTES: cada argumento deve ser uma chamada de atributo (AW_VM, AW_PRESET, AW_OPTIMIZE, AW_TRANSFORM, AW_INLINE, AW_UNROLL, AW_ERROR_HANDLING)` | An argument that is not an attribute call, such as `5`, `"x"` or `AW_VM`. |
+| `AW_FOO não é um atributo conhecido de AW_ATTRIBUTES (atributos: AW_VM, AW_PRESET, AW_OPTIMIZE, AW_TRANSFORM, AW_INLINE, AW_UNROLL, AW_ERROR_HANDLING)` | An attribute name that does not exist (the name changes in the message). |
+| ``AW_VM exige argumentos entre parênteses (`AW_VM(..)`)`` | An attribute with empty parentheses (the name changes in the message). |
+| `AW_VM repetido no mesmo AW_ATTRIBUTES (regra: cada atributo uma vez por contêiner)` | The same attribute twice in one container. |
+| ``AW_VM usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_VM(..))`)`` | An attribute written outside the container. |
+
+<Callout type="info" title="Note">
+When you write `LPH_ATTRIBUTES`, the messages that name the container write `LPH_ATTRIBUTES`. The API error adds `linha N: ` before the message.
+</Callout>
+
+## See also
+- [Attributes](/obfuscator/macros/attributes)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [AW_PRESET](/obfuscator/macros/attributes/aw-preset)
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [Macros](/obfuscator/macros)

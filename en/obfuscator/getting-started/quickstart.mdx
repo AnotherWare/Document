@@ -1,0 +1,99 @@
+---
+title: "Quickstart"
+description: "Your first obfuscation in three steps."
+order: 10
+---
+
+The examples read the key from the `AW_KEY` environment variable.
+
+- Windows (PowerShell): `$env:AW_KEY = "awo_..."`
+- Linux or macOS: `export AW_KEY="awo_..."`
+
+<Steps>
+<Step>
+
+### Check that you have quota or credit
+
+```shell
+curl "https://api.anotherware.net/obf/v1/usage" \
+  -H "Authorization: Bearer $AW_KEY"
+```
+
+Response (shortened):
+
+```json
+{
+  "data": {
+    "balance_cents": 500,
+    "quota": {
+      "allowance": 25,
+      "used": 0,
+      "remaining": 25,
+      "max_preset": "strong",
+      "resets_at": "2027-01-01T00:00:00"
+    }
+  }
+}
+```
+
+You have 25 obfuscations this month (`quota.remaining`) and US$ 5.00 of standalone credit (`balance_cents`).
+
+</Step>
+<Step>
+
+### Obfuscate a script
+
+```shell
+curl -X POST "https://api.anotherware.net/obf/v1/jobs" \
+  -H "Authorization: Bearer $AW_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source": "local name = \"world\"\nprint(\"hello, \" .. name)", "preset": "strong"}'
+```
+
+</Step>
+<Step>
+
+### Read the response
+
+```json
+{
+  "data": {
+    "job_id": "8c1e2f4a-6b3d-4e5f-9a7b-1c2d3e4f5a6b",
+    "status": "completed",
+    "charge": { "runs": 1, "cents": 0 },
+    "balance_cents": 500,
+    "quota": {
+      "allowance": 25,
+      "used": 1,
+      "remaining": 24,
+      "max_preset": "strong",
+      "resets_at": "2027-01-01T00:00:00"
+    },
+    "output": "local a,b,c=... (obfuscated script, on one line) ...",
+    "report": {
+      "locals_renamed": 1,
+      "strings_encrypted": 2,
+      "functions_virtualized": 0,
+      "chunk_virtualized": true,
+      "skipped": [],
+      "string_entries": 2,
+      "string_shards": 4,
+      "string_variants": 2,
+      "protections": ["anti_tamper", "anti_trap", "anti_hook", "anti_dump"]
+    },
+    "engine_version": "awve-0.1.0"
+  }
+}
+```
+
+</Step>
+</Steps>
+
+| Key | Description |
+|---|---|
+| `output` | Your protected script. Save it to a `.lua` file and use it in place of the original. |
+| `charge` | How this obfuscation was paid: `runs: 1` came from the monthly quota, `cents: 0` came from standalone credit. |
+| `quota`, `balance_cents` | Values after this charge. |
+| `report` | A summary of what was applied. The numbers in the example are illustrative. |
+
+Next: [Authentication](/obfuscator/getting-started/authentication), or the full request in [Jobs](/obfuscator/api/category/jobs).

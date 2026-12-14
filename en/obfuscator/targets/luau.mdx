@@ -1,0 +1,36 @@
+---
+title: "Luau"
+description: "The Luau target, the only one available today."
+order: 10
+---
+
+# Target: Luau
+
+```txt
+target  luau   [available]
+```
+Your script is read as Luau and the output runs on Luau. Every API job uses this target.
+
+## What it means
+
+| Key | Description |
+|---|---|
+| Input | A Luau script, as text in the `source` field. A script with a syntax error is refused with `422`. |
+| Output | Luau code that does the same thing as your script, with the same line numbers in errors. |
+| Macros | All the macros in [Macros](/obfuscator/macros) work on this target, unless a macro page says otherwise. |
+| Checked on | The examples in these docs were obfuscated and then run on the Luau 0.749 command line. |
+
+<Callout type="warn" title="Roblox functions">
+The examples run on plain Luau, without Roblox's own globals and services. Roblox Luau is a separate, planned target. See [Targets](/obfuscator/targets).
+</Callout>
+
+## Example
+
+```luau
+local function greet(name)
+    return "hello, " .. name
+end
+print(greet("world"))
+```
+
+Send it as the `source` of [Create a job](/obfuscator/api/category/jobs) with any preset. The obfuscated script prints `hello, world` too.

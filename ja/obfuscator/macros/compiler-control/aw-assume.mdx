@@ -1,0 +1,216 @@
+---
+title: "AW_ASSUME"
+description: "読み取りを、その値だと保証したリテラルに置き換え、出力から読み取り自体を取り除きます。"
+order: 10
+---
+
+```luau
+any AW_ASSUME(read: name | indexed name, value: literal)
+```
+`value` を返し、出力から `read` を取り除きます。これは、その読み取りがその値を持つという保証です。別名: `LPH_ASSUME`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum (4 つすべてで使え、結果も同じです)。
+
+## 引数
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| read | 名前、または名前に `.field`、`["text"]`、`[number]` が続くもの | 保証の対象となる読み取りです。出力では評価されません。呼び出し、演算子、括弧、マクロは使えません。 |
+| value | 数値リテラル (先頭の `-` も可)、文字列リテラル、`true`、`false`、`nil` | `read` が持つと保証する値です。 |
+
+## 戻り値
+
+出力にリテラルとして書かれた `value` です。負の数は、どの式の中でも符号が保たれます (`10 - AW_ASSUME(x, -5)` は `15` です)。難読化しない状態では、この名前は `nil` です。[マクロ](/obfuscator/macros)にある shim を追加してください。
+
+<Callout type="warn" title="誤った保証はプログラムの動作を変える">
+読み取りは出力から消えます。本来は別の値を持っていた場合やエラーを起こす場合でも、難読化したスクリプトはソースと異なる動作をします。
+</Callout>
+
+## 例
+
+### 開発時にしか存在しない設定
+値は、開発環境にはあるものの、リリース版のスクリプトにはないテーブルから取得される場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+-- Settings exists only in the dev environment; the release build never reads it.
+if AW_ASSUME(Settings.Debug, false) then
+    print("debug build")
+else
+    print("release build")
+end
+
+print("max players:", AW_ASSUME(Settings.Limits["players"], 16))
+```
+```txt output 出力 (プリセット strong)
+release build
+max players:	16
+```
+
+</Tab>
+</Tabs>
+
+難読化したスクリプトの実行時に、`Settings` は存在しません。読み取りが消えているため、エラーは発生しません。
+
+### 式の中で使う
+保証した値を、メソッド呼び出し、演算子、べき乗で使います。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function banner(name)
+    return AW_ASSUME(Build.prefix, "app"):upper() .. "/" .. name
+end
+
+print(banner("login"))
+print(10 - AW_ASSUME(Build.offset, -5))
+print(AW_ASSUME(Build.scale, -2) ^ 2)
+```
+```txt output 出力 (プリセット strong)
+APP/login
+15
+4
+```
+
+</Tab>
+</Tabs>
+
+### shim と組み合わせる
+スクリプトは難読化なしでも実行できます。その場合は、shim が実際の読み取りを行います。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    -- unobfuscated runs make the real read
+    AW_ASSUME = function(value) return value end
+end
+
+local config = { region = "eu" }
+print("region:", AW_ASSUME(config.region, "eu"))
+```
+```txt output 出力 (プリセット strong)
+region:	eu
+```
+
+</Tab>
+</Tabs>
+
+shim のブロックはビルド時に削除されるため、その代入によって `AW_ASSUME` がユーザー自身の名前になることはありません。難読化しない場合、shim は `config.region` を返し、その値も `"eu"` です。
+
+## 推奨される使い方
+
+### ビルド全体で固定の値だけを保証する
+
+```luau
+print("max players:", AW_ASSUME(Settings.Limits["players"], 16))
+```
+この保証は、その行が実行されるたびに成り立つ必要があります。実行時に変化する値 (プレイヤーの入力、時刻、状態) には使わないでください。
+
+### 実際の読み取りを返す shim を残す
+
+```luau
+if not AW_OBFUSCATED then
+    -- unobfuscated runs make the real read
+    AW_ASSUME = function(value) return value end
+end
+```
+こうすると、難読化しない実行では実際の値が使われます。難読化した実行と出力が異なる場合は、その保証が誤っています。
+
+## 避けるべき使い方
+
+### 真ではない保証
+
+```luau
+local config = { mode = "debug" }
+
+if AW_ASSUME(config.mode, "release") == "release" then
+    print("release mode")
+else
+    print("other mode")
+end
+```
+ビルドは受け付けられ、`config.mode` は `"debug"` であるにもかかわらず、読み取りは `"release"` に置き換えられます。
+```txt
+release mode
+```
+修正: 読み取りが実際に持つ値を保証するか、この読み取りには `AW_ASSUME` を使わないでください。
+
+### 読み取りとして呼び出しを指定する
+
+```luau
+local function getVersion() return 3 end
+
+print(AW_ASSUME(getVersion(), 3))
+```
+```txt output ビルドエラー
+BUILD ERROR
+awve: linha 3: AW_ASSUME exige uma leitura sem efeitos (nome ou índices) e um literal: `AW_ASSUME(a.b["c"], <número, string, true, false ou nil>)`; sem chamadas, operadores nem macros aninhadas
+```
+修正: `AW_ASSUME` が取り除けるのは、単純な読み取りだけです。呼び出しをなくしたい場合は、リテラルの `3` を自分で書いてください。呼び出しを実行する必要がある場合は、マクロを使わずに呼び出してください。
+
+### 変数によるインデックス
+
+```luau
+local limits = { players = 16 }
+local key = "players"
+
+print(AW_ASSUME(limits[key], 16))
+```
+```txt output ビルドエラー
+BUILD ERROR
+awve: linha 4: AW_ASSUME exige uma leitura sem efeitos (nome ou índices) e um literal: `AW_ASSUME(a.b["c"], <número, string, true, false ou nil>)`; sem chamadas, operadores nem macros aninhadas
+```
+修正: リテラルでインデックスを指定します。`AW_ASSUME(limits["players"], 16)` または `AW_ASSUME(limits.players, 16)` です。
+
+### 呼び出しだけの行
+
+```luau
+local config = { ready = true }
+
+AW_ASSUME(config.ready, true)
+print("started")
+```
+```txt output ビルドエラー
+BUILD ERROR
+awve: linha 3: AW_ASSUME não pode ser uma instrução sozinha: o resultado é um literal, que não é uma instrução
+```
+修正: `if AW_ASSUME(config.ready, true) then` のように値を使うか、その行を削除してください。
+
+## ルール
+
+- `read` は名前で、その後に `.field`、`["text"]`、`[number]` のインデックスを続けられます。呼び出し、演算子、括弧、変数によるインデックス、マクロ名を基点にすることは、ビルドエラーになります。
+- `value` はリテラルです。数値 (`-` の有無を問わない)、文字列、`true`、`false`、`nil` のいずれかです。
+- 引数はちょうど 2 つで、括弧で囲みます。
+- 呼び出しを単独の文にすることはできません。後ろにサフィックスを付ければ可能です。`AW_ASSUME(a, "x"):upper()` を 1 行だけで書いても受け付けられます。
+- 複数行にまたがる呼び出しでも、後続の各行は元の行位置のまま保たれます。
+- スクリプトのどこかで `AW_ASSUME` を宣言または代入すると、その名前はファイル全体でユーザー自身のものになります。削除される shim ブロック内の代入は数えられません。
+- [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc) の関数の内側では使えません。
+
+## エラー
+
+エンジンは、各メッセージの前に `linha N:` (ファイル内の行) を付けます。`LPH_ASSUME` を使った場合、メッセージには `LPH_ASSUME` と表示されます。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| ``AW_ASSUME exige uma leitura sem efeitos (nome ou índices) e um literal: `AW_ASSUME(a.b["c"], <número, string, true, false ou nil>)`; sem chamadas, operadores nem macros aninhadas`` | `read` が単純な読み取りではない、`value` がリテラルではない、引数が 2 つではない、または呼び出しに括弧がありません (`AW_ASSUME "a"`)。 |
+| `AW_ASSUME não pode ser uma instrução sozinha: o resultado é um literal, que não é uma instrução` | 呼び出しが単独の文として書かれています。 |
+| `AW_ASSUME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | 名前が値として読み取られている (`local f = AW_ASSUME`)、または呼び出しの直後にインデックスが付いています (`AW_ASSUME(a, 1).x`)。 |
+| ``AW_ENCFUNC contém a macro AW_ASSUME: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)`` | 呼び出しが `AW_ENCFUNC` の関数の内側にあります。 |
+
+## 関連項目
+
+- [AW_OPAQUE](/obfuscator/macros/compiler-control/aw-opaque)
+- [AW_REWRITE](/obfuscator/macros/compiler-control/aw-rewrite)
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [マクロ](/obfuscator/macros): shim ブロック。
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)

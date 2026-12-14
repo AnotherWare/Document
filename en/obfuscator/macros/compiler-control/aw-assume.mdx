@@ -1,0 +1,216 @@
+---
+title: "AW_ASSUME"
+description: "Replaces a read with the literal you promise it holds, so the output never makes the read."
+order: 10
+---
+
+```luau
+any AW_ASSUME(read: name | indexed name, value: literal)
+```
+Returns `value` and removes `read` from the output: a promise that the read holds that value. Aliases: `LPH_ASSUME`.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: minimum, balanced, strong, maximum (all four accept it, same result).
+
+## Arguments
+
+| Argument | Type | Description |
+|---|---|---|
+| read | name, or name followed by `.field`, `["text"]` or `[number]` | The read you make the promise about. It is never evaluated in the output. No calls, operators, parentheses or macros. |
+| value | number literal (a leading `-` is allowed), string literal, `true`, `false` or `nil` | The value you promise `read` holds. |
+
+## Returns
+
+`value`, written as a literal in the output. A negative number keeps its sign inside any expression (`10 - AW_ASSUME(x, -5)` is `15`). Without obfuscation the name is `nil`: add the shim from [Macros](/obfuscator/macros).
+
+<Callout type="warn" title="A wrong promise changes the program">
+The read is gone from the output. If it would have held another value, or raised an error, the obfuscated script behaves differently from the source.
+</Callout>
+
+## Examples
+
+### A setting that only exists in development
+The value comes from a table your dev environment has and the released script does not.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+-- Settings exists only in the dev environment; the release build never reads it.
+if AW_ASSUME(Settings.Debug, false) then
+    print("debug build")
+else
+    print("release build")
+end
+
+print("max players:", AW_ASSUME(Settings.Limits["players"], 16))
+```
+```txt output Output (preset strong)
+release build
+max players:	16
+```
+
+</Tab>
+</Tabs>
+
+`Settings` does not exist when the obfuscated script runs. Nothing raises, because the reads are gone.
+
+### Inside an expression
+The promised value is used with a method call, an operator or a power.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function banner(name)
+    return AW_ASSUME(Build.prefix, "app"):upper() .. "/" .. name
+end
+
+print(banner("login"))
+print(10 - AW_ASSUME(Build.offset, -5))
+print(AW_ASSUME(Build.scale, -2) ^ 2)
+```
+```txt output Output (preset strong)
+APP/login
+15
+4
+```
+
+</Tab>
+</Tabs>
+
+### With a shim
+The script also runs unobfuscated, where the shim makes the real read.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    -- unobfuscated runs make the real read
+    AW_ASSUME = function(value) return value end
+end
+
+local config = { region = "eu" }
+print("region:", AW_ASSUME(config.region, "eu"))
+```
+```txt output Output (preset strong)
+region:	eu
+```
+
+</Tab>
+</Tabs>
+
+The shim block is deleted in the build, so its assignment does not make `AW_ASSUME` your own name. Unobfuscated, the shim returns `config.region`, which is also `"eu"`.
+
+## Good usage
+
+### Promise only values fixed for the whole build
+
+```luau
+print("max players:", AW_ASSUME(Settings.Limits["players"], 16))
+```
+The promise must hold every time the line runs. A value that changes at run time (player input, time, state) does not belong here.
+
+### Keep a shim that returns the real read
+
+```luau
+if not AW_OBFUSCATED then
+    -- unobfuscated runs make the real read
+    AW_ASSUME = function(value) return value end
+end
+```
+The unobfuscated run then uses the real value. If it prints something different from the obfuscated run, the promise is wrong.
+
+## Bad usage
+
+### A promise that is not true
+
+```luau
+local config = { mode = "debug" }
+
+if AW_ASSUME(config.mode, "release") == "release" then
+    print("release mode")
+else
+    print("other mode")
+end
+```
+The build accepts it and the read is replaced by `"release"`, even though `config.mode` is `"debug"`:
+```txt
+release mode
+```
+Fix: promise the value the read really holds, or do not use `AW_ASSUME` for this read.
+
+### A call as the read
+
+```luau
+local function getVersion() return 3 end
+
+print(AW_ASSUME(getVersion(), 3))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 3: AW_ASSUME exige uma leitura sem efeitos (nome ou índices) e um literal: `AW_ASSUME(a.b["c"], <número, string, true, false ou nil>)`; sem chamadas, operadores nem macros aninhadas
+```
+Fix: `AW_ASSUME` only removes plain reads. If the call must go, write the literal `3` yourself. If it must run, call it without the macro.
+
+### An index by a variable
+
+```luau
+local limits = { players = 16 }
+local key = "players"
+
+print(AW_ASSUME(limits[key], 16))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 4: AW_ASSUME exige uma leitura sem efeitos (nome ou índices) e um literal: `AW_ASSUME(a.b["c"], <número, string, true, false ou nil>)`; sem chamadas, operadores nem macros aninhadas
+```
+Fix: index with a literal: `AW_ASSUME(limits["players"], 16)` or `AW_ASSUME(limits.players, 16)`.
+
+### The call alone on a line
+
+```luau
+local config = { ready = true }
+
+AW_ASSUME(config.ready, true)
+print("started")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 3: AW_ASSUME não pode ser uma instrução sozinha: o resultado é um literal, que não é uma instrução
+```
+Fix: use the value, for example `if AW_ASSUME(config.ready, true) then`, or delete the line.
+
+## Rules
+
+- `read` is a name, optionally followed by `.field`, `["text"]` or `[number]` indexes. Calls, operators, parentheses, an index by a variable or a macro name as the base are build errors.
+- `value` is a literal: a number (with or without `-`), a string, `true`, `false` or `nil`.
+- Exactly two arguments, inside parentheses.
+- The call cannot be a statement on its own. With a suffix it can: `AW_ASSUME(a, "x"):upper()` alone on a line is accepted.
+- A call spread over several lines keeps every later line where it was.
+- If the script declares or assigns `AW_ASSUME` anywhere, the name is yours in the whole file. The assignment in a deleted shim block does not count.
+- Not accepted inside an [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc) function.
+
+## Errors
+
+The engine writes `linha N:` (the line in your file) before each message. With `LPH_ASSUME`, the message names `LPH_ASSUME`.
+
+| Message | When |
+|---|---|
+| ``AW_ASSUME exige uma leitura sem efeitos (nome ou índices) e um literal: `AW_ASSUME(a.b["c"], <número, string, true, false ou nil>)`; sem chamadas, operadores nem macros aninhadas`` | `read` is not a plain read, `value` is not a literal, the argument count is not two, or the call has no parentheses (`AW_ASSUME "a"`). |
+| `AW_ASSUME não pode ser uma instrução sozinha: o resultado é um literal, que não é uma instrução` | The call stands alone as a statement. |
+| `AW_ASSUME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | The name is read as a value (`local f = AW_ASSUME`) or indexed right after the call (`AW_ASSUME(a, 1).x`). |
+| ``AW_ENCFUNC contém a macro AW_ASSUME: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)`` | The call is inside an `AW_ENCFUNC` function. |
+
+## See also
+
+- [AW_OPAQUE](/obfuscator/macros/compiler-control/aw-opaque)
+- [AW_REWRITE](/obfuscator/macros/compiler-control/aw-rewrite)
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [Macros](/obfuscator/macros): the shim block.
+- [LPH compatibility](/obfuscator/macros/lph-compatibility)

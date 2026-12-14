@@ -1,0 +1,180 @@
+---
+title: "AW_VERSION"
+description: "Vira a versão do motor que ofuscou o script, como um número."
+order: 30
+---
+
+```luau
+number AW_VERSION
+```
+Vira a versão do motor como um número: major vezes 10000, mais minor vezes 100, mais patch. Apelidos: `LPH_VERSION`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (os quatro aceitam, com o mesmo resultado).
+
+## Argumentos
+
+Nenhum. Escreva o nome sem parênteses.
+
+## Retorno
+
+Um literal numérico. O motor `0.1.0` dá `100`. Sem ofuscar, o nome vale `nil`.
+
+## Exemplos
+
+### Imprimir a versão do motor
+Você quer que o script diga qual motor o gerou.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+print("engine", AW_VERSION)
+```
+```txt output Saída (preset strong)
+engine	100
+```
+
+</Tab>
+</Tabs>
+
+O número acompanha o motor: um motor mais novo imprime outro valor. O campo `engine_version` do job diz qual versão rodou, veja [Jobs](/obfuscator/api/category/jobs).
+
+### Exigir uma versão mínima do motor
+O script depende do comportamento de uma versão do motor e precisa recusar um build mais antigo.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_VERSION = 0
+end
+
+if AW_OBFUSCATED and AW_VERSION < 100 then
+    error("rebuild with engine 0.1.0 or newer")
+end
+
+print("engine ok:", AW_VERSION)
+```
+```txt output Saída (preset strong)
+engine ok:	100
+```
+
+</Tab>
+</Tabs>
+
+A parte `AW_OBFUSCATED and` pula o teste numa execução sem ofuscar, onde o valor do atalho é `0`.
+
+### Voltar para texto
+Você mostra a versão como `major.minor.patch`.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function versionText(v)
+    local major = v // 10000
+    local minor = (v // 100) % 100
+    local patch = v % 100
+    return string.format("%d.%d.%d", major, minor, patch)
+end
+
+print(versionText(AW_VERSION))
+```
+```txt output Saída (preset strong)
+0.1.0
+```
+
+</Tab>
+</Tabs>
+
+## Bom uso
+
+### Compare números, não texto
+
+```luau
+if AW_OBFUSCATED and AW_VERSION < 100 then
+    error("rebuild with engine 0.1.0 or newer")
+end
+```
+`AW_VERSION` é um número, então `<` e `>=` ordenam as versões corretamente.
+
+### Defina o valor do atalho só dentro do bloco de atalhos
+
+```luau
+if not AW_OBFUSCATED then
+    AW_VERSION = 0
+end
+```
+O bloco é apagado do build, então a macro continua livre ali e a execução sem ofuscar ainda recebe um número.
+
+## Mau uso
+
+### Comparar com uma string de versão
+
+```luau
+if AW_VERSION == "0.1.0" then
+    print("engine 0.1.0")
+else
+    print("unknown engine")
+end
+```
+O valor é o número `100`, nunca uma string, então o teste é sempre falso:
+```txt
+unknown engine
+```
+Correção: `if AW_VERSION == 100 then`, ou converta para texto como no terceiro exemplo.
+
+### Um valor padrão fora do bloco de atalhos
+
+```luau
+AW_VERSION = AW_VERSION or 0
+
+print("engine", AW_VERSION)
+```
+Uma atribuição que fica no build torna o nome seu no arquivo inteiro, então a macro some:
+```txt
+engine	0
+```
+Correção: coloque `AW_VERSION = 0` dentro de `if not AW_OBFUSCATED then ... end`.
+
+### Chamar como função
+
+```luau
+print("engine", AW_VERSION())
+```
+O nome vira um número, e um número seguido de `()` não é Luau válido:
+```txt
+BUILD ERROR
+awve: falha ao analisar o Luau: error occurred while creating ast: unexpected token `(`. (starting from line 1, character 6 and ending on line 1, character 7)
+additional information: expected `)` to close function call
+```
+Correção: `print("engine", AW_VERSION)`.
+
+## Regras
+
+- O número muda quando o motor muda. Não guarde esperando um valor fixo.
+- `LPH_VERSION` dá o mesmo número: a versão deste motor.
+- Escreva o nome sem parênteses. Vale em qualquer expressão.
+- Um `local AW_VERSION` ou uma atribuição a `AW_VERSION` em qualquer lugar do arquivo torna o nome seu no arquivo inteiro. A atribuição num bloco de atalhos apagado não conta.
+
+## Erros
+
+A macro não tem mensagem própria. Estas vêm do uso errado:
+
+| Mensagem | Quando |
+|---|---|
+| `falha ao analisar o Luau: ...` | Escrita como chamada (`AW_VERSION()`): o nome vira um número e o resultado não é Luau válido. O resto é o texto do parser: a linha é a do seu arquivo, mas a posição do caractere conta no código depois da troca do nome. |
+| `NAME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | Um nome escrito errado com o prefixo `AW_` ou `LPH_`; `NAME` é o nome que você escreveu. |
+
+## Veja também
+
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [AW_LINE](/obfuscator/macros/compile-values/aw-line)
+- [Jobs](/obfuscator/api/category/jobs): o campo `engine_version`.
+- [Compatibilidade LPH](/obfuscator/macros/lph-compatibility)

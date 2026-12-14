@@ -1,0 +1,174 @@
+---
+title: "Billing"
+description: "How each obfuscation is paid: monthly quota first, standalone credit after."
+order: 30
+---
+
+Billing works like AI assistant subscriptions, with one difference: the limit is monthly only. There is no daily or weekly limit.
+
+## Charging order
+
+For each obfuscation the API decides like this:
+
+1. **Monthly quota:** if the preset is covered by your plan and enough quota is left, it comes out of the quota (`charge.runs`).
+2. **Standalone credit:** if not, the price comes out of your credit (`charge.cents`).
+3. **Refusal:** if neither covers it, nothing is done and nothing is charged.
+
+The charge happens before the obfuscator is called. If the run fails, the charge comes back.
+
+```json
+"charge": { "runs": 1, "cents": 0 }
+```
+
+`runs: 1` came out of the quota. `cents: 0` means nothing came out of credit.
+
+| Situation | Preset | Result |
+|---|---|---|
+| Basic, 10 of 25 used, US$ 0 | `strong` | From quota: `runs: 1, cents: 0` |
+| Basic, 25 of 25 used, US$ 5.00 | `strong` | From credit: `runs: 0, cents: 20` |
+| Basic, 25 of 25 used, US$ 0 | `strong` | `402`, insufficient credits |
+| Basic, 3 of 25 used, US$ 0 | `maximum` | `403`: Basic covers only up to `strong` and there is no credit |
+| Basic, 3 of 25 used, US$ 5.00 | `maximum` | From credit: `runs: 0, cents: 50` |
+| Medium, 64 of 65 used, US$ 0 | `maximum` | `402`: `maximum` needs 2 and only 1 is left |
+| No subscription, US$ 1.00 | `balanced` | From credit: `runs: 0, cents: 10` |
+
+A refusal looks like this (Basic, 3 of 25 used, no credit, asking for `maximum`). Nothing was charged. Use a covered preset (`strong` or lower) or add credit.
+
+```json
+{ "error": "preset not in plan", "code": "AW403" }
+```
+
+## Plans and quota
+
+The quota is a number of obfuscations per month.
+
+| Plan | Obfuscations per month | Strongest preset the quota covers |
+|---|---|---|
+| Basic | 25 | `strong` |
+| Medium | 65 | `maximum` |
+| Top | 200 | `maximum` |
+
+Monthly bonus for subscribers of other AnotherWare plans:
+
+| Plan | Obfuscations per month | Strongest preset the quota covers |
+|---|---|---|
+| Starter | 5 | `strong` |
+| Pro | 10 | `strong` |
+| Elite | 20 | `strong` |
+
+Both sources add up. The strongest covered preset is the higher of the two.
+
+- Each obfuscation spends 1 quota. The `maximum` preset spends 2.
+- The quota resets on the first day of each month, at midnight UTC (`quota.resets_at`). What is left does not carry over.
+- The quota only covers presets up to the strongest covered preset (`quota.max_preset`).
+
+An account with Basic (25) plus the Starter bonus (5) gets 30 obfuscations per month, and the strongest covered preset is `strong`:
+
+```json
+"quota": {
+  "allowance": 30,
+  "used": 12,
+  "remaining": 18,
+  "max_preset": "strong",
+  "resets_at": "2027-01-01T00:00:00"
+}
+```
+
+See [Quota](/obfuscator/api/object/quota).
+
+<Callout type="info" title="Note">
+For now, subscriptions and standalone credit are granted by the AnotherWare team. Contact support.
+</Callout>
+
+## Standalone credit
+
+Standalone credit is money on the account: US$ 1 added is US$ 1 of use. It does not expire and pays for any preset, even above your plan. API values are in US cents (`1500` is US$ 15.00).
+
+| Preset | Price |
+|---|---|
+| `minimum` | US$ 0.05 |
+| `balanced` | US$ 0.10 |
+| `strong` | US$ 0.20 |
+| `maximum` | US$ 0.50 |
+
+**Size fee.** Add US$ 0.05 for every full 50 KB of code sent. Here 1 KB is 1024 bytes, so 50 KB is 51 200 bytes. The fee applies only to standalone credit. With quota, size does not count. Formula, in cents:
+
+```txt
+price = preset_price + floor(script_bytes / 51200) * 5
+```
+
+| Script | Preset | Calculation | Price |
+|---|---|---|---|
+| 8 KB | `strong` | 20 + 0 x 5 | US$ 0.20 |
+| 50 KB (51 200 bytes) | `strong` | 20 + 1 x 5 | US$ 0.25 |
+| 120 KB | `balanced` | 10 + 2 x 5 | US$ 0.20 |
+| 300 KB | `maximum` | 50 + 6 x 5 | US$ 0.80 |
+
+A script of 51 199 bytes has not reached 50 KB yet: no fee. For now, credit is granted by the AnotherWare team. Contact support. The amount is added once payment is confirmed and shows in the ledger as `adjust`.
+
+## Refunds
+
+The API charges before calling the obfuscator and refunds if the run fails.
+
+| Situation | What happens |
+|---|---|
+| Syntax error, timeout, obfuscator down or result too large | The charge comes back at once. The response carries `"refunded": true`. |
+| Stuck job (for example, the connection to the obfuscator dropped midway) | After 3 minutes the job becomes `failed` with a `timeout` error, and the charge comes back. |
+
+- A stuck job is refunded on your next call to `POST /obf/v1/jobs` or `GET /obf/v1/jobs/ID`.
+- Refunded quota only comes back if it is still the same month. Refunded money always comes back.
+- Every charge and every refund shows in the ledger.
+
+A `422` response for a syntax error:
+
+```json
+{
+  "error": "falha ao analisar o Luau: error occurred while creating ast: unexpected token `(`. (starting from line 3, character 8 and ending on line 3, character 9)\nadditional information: expected `)` to close function call",
+  "job_id": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
+  "status": "failed",
+  "refunded": true
+}
+```
+
+The ledger shows a `refund` with the same `job_id`. If a refund does not show up, check the `ledger` in [Usage](/obfuscator/api/category/usage). If it is not there, contact support and give the `job_id`.
+
+## Ledger
+
+The ledger (`ledger`) comes in `GET /obf/v1/usage`: the last 50 movements, newest first. All fields are in [Ledger entry](/obfuscator/api/object/ledger-entry).
+
+| `kind` | What it was |
+|---|---|
+| `quota` | Obfuscation paid with quota (positive `delta_runs`). |
+| `debit` | Obfuscation paid with credit (negative `delta_cents`). |
+| `refund` | Refund of a failed obfuscation (positive `delta_cents` or negative `delta_runs`). |
+| `adjust` | Credit added or corrected by the team. |
+
+Paid with quota:
+
+```json
+{ "kind": "quota", "delta_cents": 0, "delta_runs": 1, "balance_after": 1500, "runs_after": 30,
+  "reason": "API ofuscação strong", "job_id": "1f2e…", "run_id": null, "created_at": "2026-12-10T19:31:09+00:00" }
+```
+
+Paid with credit:
+
+```json
+{ "kind": "debit", "delta_cents": -20, "delta_runs": 0, "balance_after": 1480, "runs_after": 30,
+  "reason": "API ofuscação strong", "job_id": "9d8e…", "run_id": null, "created_at": "2026-12-10T19:35:40+00:00" }
+```
+
+Refund of the credit above, because the job failed:
+
+```json
+{ "kind": "refund", "delta_cents": 20, "delta_runs": 0, "balance_after": 1500, "runs_after": 30,
+  "reason": "estorno: falha ao analisar o Luau: …", "job_id": "9d8e…", "run_id": null, "created_at": "2026-12-10T19:35:41+00:00" }
+```
+
+Credit added by the team:
+
+```json
+{ "kind": "adjust", "delta_cents": 1500, "delta_runs": 0, "balance_after": 1500, "runs_after": 29,
+  "reason": "Crédito avulso", "job_id": null, "run_id": null, "created_at": "2026-12-01T12:00:00+00:00" }
+```
+
+To work out a price before sending, see [Price preview](/obfuscator/recipes/price-preview). Next: [Presets](/obfuscator/getting-started/presets).

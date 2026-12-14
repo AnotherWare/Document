@@ -1,0 +1,277 @@
+---
+title: "AW_NO_UPVALUES"
+description: "Writes outer constants into a function, so it captures no local of the script."
+order: 30
+---
+
+```luau
+function AW_NO_UPVALUES(f: function literal)
+```
+Returns `f` with every outer local it reads replaced by that local's literal value; if one is not a constant, the build fails naming it. Alias: `LPH_NO_UPVALUES`.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: `minimum`, `balanced`, `strong` and `maximum` all accept it.
+
+## Arguments
+| Argument | Type | Description |
+|---|---|---|
+| f | function literal | `function ... end`, written in place. |
+
+## Returns
+The function `f` itself, with the captured constants written inside it. Use the value: assign it, return it or call it right away.
+
+## Examples
+
+### Inline outer constants
+The function reads a few configuration locals that never change.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local N = 7
+local S = "hi"
+
+local f = AW_NO_UPVALUES(function(a)
+    return tostring(a + N) .. S:upper()
+end)
+
+print(f(1))
+```
+```txt output Output (preset strong)
+8HI
+```
+
+</Tab>
+</Tabs>
+
+### Every kind of literal
+Numbers (also negative), strings, booleans and `nil` all count as constants.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local MAX = 100
+local NEG = -3
+local NAME = "player"
+local DEBUG = false
+local NOTHING = nil
+
+local describe = AW_NO_UPVALUES(function(hp)
+    local pct = math.floor(hp / MAX * 100)
+    return NAME .. " " .. pct .. "% " .. tostring(DEBUG) .. " " .. tostring(NOTHING) .. " " .. NEG ^ 2
+end)
+
+print(describe(42))
+```
+```txt output Output (preset strong)
+player 42% false nil 9
+```
+
+</Tab>
+</Tabs>
+
+`NEG ^ 2` gives `9`: the value goes in as `(-3)`, so the operator order of the original script is kept.
+
+### Call it inside an expression
+You need the function only once, so you call it right after the macro.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local BASE = 10
+print(AW_NO_UPVALUES(function(x) return x + BASE end)(5))
+```
+```txt output Output (preset strong)
+15
+```
+
+</Tab>
+</Tabs>
+
+### Combine with AW_NO_VIRTUALIZE
+The outer function inlines its constant, and the hot inner loop leaves the VM. The constant reaches the native function as an argument.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local RATE = 3
+
+local apply = AW_NO_UPVALUES(function(v)
+    local fast = AW_NO_VIRTUALIZE(function(x, n)
+        local s = 0
+        for i = 1, n do s = s + x end
+        return s
+    end)
+    return fast(v, RATE)
+end)
+
+print(apply(14))
+```
+```txt output Output (preset strong)
+42
+```
+
+</Tab>
+</Tabs>
+
+## Good usage
+
+### Declare constants once, at the top
+```luau
+local MAX = 100
+local NAME = "player"
+```
+One name, one literal, one line, never assigned again. That is exactly what the macro accepts, and the build checks it for you.
+
+### Pass changing values as parameters
+```luau
+local show = AW_NO_UPVALUES(function(i)
+    return "item " .. i
+end)
+for i = 1, 3 do
+    print(show(i))
+end
+```
+Loop variables, counters and timers are not constants. As parameters they work and the function still captures nothing.
+
+## Bad usage
+
+### Capturing a variable that changes
+```luau
+local count = 0
+
+local bump = AW_NO_UPVALUES(function()
+    return count + 1
+end)
+
+count = 5
+print(bump())
+```
+**Result** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 4: AW_NO_UPVALUES: `count` (linha 1) é reatribuída em algum ponto do script, então não é constante
+```
+Fix: any assignment anywhere in the script makes it a variable. Pass it as a parameter. This version prints `6`.
+```luau
+local count = 0
+
+local bump = AW_NO_UPVALUES(function(c)
+    return c + 1
+end)
+
+count = 5
+print(bump(count))
+```
+
+### Capturing a loop variable
+```luau
+for i = 1, 3 do
+    local show = AW_NO_UPVALUES(function()
+        return "item " .. i
+    end)
+    print(show())
+end
+```
+**Result** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 3: AW_NO_UPVALUES: `i` (linha 1) é variável de laço
+```
+Fix: take `i` as a parameter, as in [Good usage](#good-usage). That version prints `item 1`, `item 2` and `item 3`.
+
+### A function that calls itself by its variable
+```luau
+local fact
+fact = AW_NO_UPVALUES(function(n)
+    if n <= 1 then return 1 end
+    return n * fact(n - 1)
+end)
+print(fact(5))
+```
+**Result** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 4: AW_NO_UPVALUES: `fact` (linha 1) é declarada com outras variáveis ou sem valor único; a função fica guardada em `fact = ..`: uma função anônima só chega a si mesma capturando o local que a guarda
+```
+Fix: put the recursion in a `local function` declared inside. This version prints `120`.
+```luau
+local fact = AW_NO_UPVALUES(function(n)
+    local function go(k)
+        if k <= 1 then return 1 end
+        return k * go(k - 1)
+    end
+    return go(n)
+end)
+print(fact(5))
+```
+
+### Capturing a value computed at run time
+```luau
+local started = os.clock()
+local elapsed = AW_NO_UPVALUES(function()
+    return os.clock() - started
+end)
+print(elapsed() >= 0)
+```
+**Result** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 3: AW_NO_UPVALUES: `started` (linha 1) não é inicializada por um único literal (número, string, `true`, `false` ou `nil`)
+```
+Fix: only literals can be written into the function. Pass the value as a parameter. This version prints `true`.
+```luau
+local started = os.clock()
+local elapsed = AW_NO_UPVALUES(function(t0)
+    return os.clock() - t0
+end)
+print(elapsed(started) >= 0)
+```
+
+## Rules
+- A constant is `local x = literal`: one name, one value, on one line, never assigned anywhere in the script. The literal is a number (with or without `-`), a string, `true`, `false` or `nil`.
+- Parameters, loop variables, `local function` names and a method's `self` from outside are not constants.
+- Names the function declares itself (parameters, locals, loops, inner functions) are not captures.
+- A function stored in a variable that calls itself by that name captures the variable, so it is an error.
+- The value of the call must be used, and one call cannot be inside another.
+- The argument must be a function literal, so it cannot wrap `AW_NO_VIRTUALIZE` or be wrapped by it.
+- Works with or without the VM, also with `AW_ATTRIBUTES(AW_VM(NONE))`. The work is done on the source text: nothing is loaded at run time.
+
+## Errors
+Most messages start with `linha N:`, the line of the problem. `NAME` is the name you wrote (`AW_NO_UPVALUES` or `LPH_NO_UPVALUES`).
+
+Captures that are not constants use the format ``NAME: `x` (linha L) REASON``, where `L` is the line where `x` is declared:
+
+| Reason | When |
+|---|---|
+| `é reatribuída em algum ponto do script, então não é constante` | `x` gets another value somewhere (`x = ..`, `x += ..`, `function x()`). |
+| ``não é inicializada por um único literal (número, string, `true`, `false` ou `nil`)`` | For example `local x = os.clock()` or `local x = 1 + 2`. |
+| `é declarada com outras variáveis ou sem valor único` | `local a, b = 1, 2` or `local x` with no value. |
+| ``é declarada com outras variáveis ou sem valor único; a função fica guardada em `x = ..`: uma função anônima só chega a si mesma capturando o local que a guarda`` | The function is assigned to `x` and calls itself through `x`. |
+| `é parâmetro de função` | `x` is a parameter of an outer function. |
+| `é variável de laço` | `x` is the variable of an outer `for`. |
+| ``é declarada por `local function` (uma função anônima só chega a ela capturando-a, inclusive para chamar a si mesma)`` | `x` is an outer `local function`. |
+| ``é o `self` de um método`` | The function reads the `self` of an outer method. |
+| `é um literal que ocupa várias linhas` | A `[[ ... ]]` string on more than one line. |
+
+Shape errors:
+
+| Message | When |
+|---|---|
+| ``NAME exige exatamente uma função literal como argumento: `NAME(function ... end)` `` | The argument is not one function literal (a name, nothing, two arguments, a string, a table, another macro). |
+| `NAME usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)` | The call is alone on a line. |
+| `NAME não pode ficar dentro de outra NAME (regra: uma chamada por vez)` | One call inside another. |
+| `NAME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | The name used as a value (`local w = AW_NO_UPVALUES`), or `.x` after the name or after the call. |
+
+## See also
+- [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize)
+- [AW_VIRTUALIZE](/obfuscator/macros/virtualization/aw-virtualize)
+- [LPH compatibility](/obfuscator/macros/lph-compatibility)

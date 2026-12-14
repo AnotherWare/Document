@@ -1,0 +1,260 @@
+---
+title: "AW_NO_VIRTUALIZE"
+description: "関数を VM の外の通常の Luau として残します。実行回数の多いコード向けです。"
+order: 20
+---
+
+```luau
+function AW_NO_VIRTUALIZE(f: function literal)
+```
+`f` を、VM の外の通常の Luau として残したまま返します。別名: `LPH_NO_VIRTUALIZE`、`LPH_JIT`、`LPH_JIT_MAX`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット `minimum`、`balanced`、`strong`、`maximum` のすべてで使えます。
+
+## 引数
+| 引数 | 型 | 説明 |
+|---|---|---|
+| f | function literal | その場に書かれた `function ... end` です。外側で宣言されたローカル変数は読み取れません。 |
+
+## 戻り値
+関数 `f` そのものです。値を使ってください。変数に代入する、return する、またはすぐに呼び出します。
+
+## 例
+
+### 実行回数の多い関数を高速化する
+長いループや重い計算を何度も実行すると、VM のせいで遅くなります。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local hot = AW_NO_VIRTUALIZE(function(n)
+    local s = 0
+    for i = 1, n do
+        s = s + (i * i + 86311) % 7
+    end
+    return s
+end)
+
+print(hot(20000))
+```
+```txt output 出力 (プリセット strong)
+59999
+```
+
+</Tab>
+</Tabs>
+
+`hot` は VM に解釈されず、通常の Luau として実行されます。ファイルの残りの部分は VM 内に残ります。数値 `86311` は、4 つのプリセットすべてで出力テキストに現れます。
+
+### ループの中で作成して呼び出す
+関数はループや別の関数の中で作成でき、マクロの直後で呼び出せます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+for i = 1, 3 do
+    print(AW_NO_VIRTUALIZE(function(v) return v + 100 end)(i))
+end
+
+local pair = AW_NO_VIRTUALIZE(function(a, b) return a + b, a * b end)
+print(pair(3, 4))
+```
+```txt output 出力 (プリセット strong)
+101
+102
+103
+7	12
+```
+
+</Tab>
+</Tabs>
+
+### 外側の値をパラメーター経由で使う
+ネイティブ関数は外側のローカル変数を読めないため、値は引数として渡します。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local SCALE = 3
+
+-- SCALE goes in by parameter: the native function captures nothing
+local scale = AW_NO_VIRTUALIZE(function(v, k)
+    return v * k
+end)
+
+print(scale(14, SCALE))
+```
+```txt output 出力 (プリセット strong)
+42
+```
+
+</Tab>
+</Tabs>
+
+### LPH_JIT 向けに書かれたスクリプトをそのまま使う
+`LPH_JIT` は同じマクロなので、既存のスクリプトを変更せずにビルドできます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local dist = LPH_JIT(function(x1, y1, x2, y2)
+    return math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+end)
+
+print(dist(0, 0, 3, 4))
+```
+```txt output 出力 (プリセット strong)
+5
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+
+### 実行回数の多いコードにだけ使う
+```luau
+local hot = AW_NO_VIRTUALIZE(function(n)
+    local s = 0
+    for i = 1, n do
+        s = s + (i * i + 86311) % 7
+    end
+    return s
+end)
+```
+VM のコストが問題になる箇所、つまり長いループ、重い計算、非常に頻繁に呼ばれる関数に使います。それ以外の関数は、VM による保護を維持します。
+
+### 呼び出し側は VM 内に残す
+```luau
+local run = AW_VIRTUALIZE(function(n)
+    local hot = AW_NO_VIRTUALIZE(function(k) return k * 2 end)
+    return hot(n)
+end)
+print(run(21))
+```
+判定ロジック、キー、チェックは仮想化されたままにし、負荷の高い部分だけを VM の外に出します。ネイティブ関数の本体は読み取り可能なテキストになるため、必要なデータだけを渡してください。[AW_VIRTUALIZE](/obfuscator/macros/virtualization/aw-virtualize) も参照してください。
+
+## 避けるべき使い方
+
+### 外側のローカル変数を読む
+```luau
+local step = 2
+local walk = AW_NO_VIRTUALIZE(function(n)
+    return n * step
+end)
+print(walk(10))
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: linha 3: AW_NO_VIRTUALIZE exige função sem upvalues: captura `step`
+```
+修正: 値をパラメーターとして渡します。このバージョンは `20` を出力します。
+```luau
+local step = 2
+local walk = AW_NO_VIRTUALIZE(function(n, k)
+    return n * k
+end)
+print(walk(10, step))
+```
+
+### AW_NO_UPVALUES を包む
+```luau
+local SCALE = 3
+local scale = AW_NO_VIRTUALIZE(AW_NO_UPVALUES(function(v) return v * SCALE end))
+print(scale(14))
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: linha 2: AW_NO_VIRTUALIZE exige exatamente uma função literal como argumento: `AW_NO_VIRTUALIZE(function ... end)`
+```
+修正: この 2 つのマクロは重ねて使えません。どちらも関数リテラルを受け取ります。代わりに `SCALE` をパラメーターとして渡します。このバージョンは `42` を出力します。
+```luau
+local SCALE = 3
+local scale = AW_NO_VIRTUALIZE(function(v, k) return v * k end)
+print(scale(14, SCALE))
+```
+
+### 同じスクリプトで AW_ONCESTR を使う
+```luau
+local key = AW_ONCESTR("token")
+local hot = AW_NO_VIRTUALIZE(function(n) return n + 1 end)
+print(#key, hot(1))
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: AW_NO_VIRTUALIZE exige o chunk virtualizado inteiro (VmScope::Chunk): StringMacro
+```
+修正: `AW_ONCESTR` はファイルを VM の外に置きます。代わりに [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr) を使ってください。このバージョンは `5` と `2` を出力します。
+```luau
+local key = AW_ENCSTR("token")
+local hot = AW_NO_VIRTUALIZE(function(n) return n + 1 end)
+print(#key, hot(1))
+```
+
+### 文として呼び出す
+```luau
+AW_NO_VIRTUALIZE(function()
+    print("hi")
+end)
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: linha 1: AW_NO_VIRTUALIZE usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)
+```
+修正: 値を保持して呼び出します。
+```luau
+local hello = AW_NO_VIRTUALIZE(function()
+    print("hi")
+end)
+hello()
+```
+
+## ルール
+- 関数は、外側で宣言されたローカル変数を読み書きできません。自身のパラメーター、自身のローカル変数とループ、グローバル変数 (`print`、`math` など) は使えます。メッセージには該当する変数名が表示されます。
+- 本体は、出力に Luau のテキストとして残ります。秘密情報を含まない関数にだけ使ってください。
+- ファイル全体が VM で実行される必要があります。スクリプトが `setfenv` に言及している場合、`getfenv` を `getfenv()`、`getfenv(0)`、`getfenv(1)` 以外の形で使う場合、または [AW_ONCESTR](/obfuscator/macros/encrypted-constants/aw-oncestr) を使う場合、ビルドが失敗します。
+- 呼び出しの値は必ず使う必要があります。
+- 呼び出しを別の呼び出しの内側に置くことはできません。別名が異なる場合も同様です。
+- VM なし (`AW_ATTRIBUTES(AW_VM(NONE))`) の場合、呼び出しは関数そのものに置き換えられ、スクリプトは同じように動作します。
+- 関数ごとの `AW_VM(NONE)` はありません。このマクロを使ってください。
+- 別名を使った場合、メッセージには書いた名前が表示されます。たとえば ``LPH_JIT exige função sem upvalues: captura `x` `` のようになります。
+
+## エラー
+ほとんどのメッセージは、問題の行を示す `linha N:` で始まります。`NAME` は書いた名前 (`AW_NO_VIRTUALIZE`、`LPH_NO_VIRTUALIZE`、`LPH_JIT`、`LPH_JIT_MAX`) です。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| ``NAME exige função sem upvalues: captura `x` `` | 関数が外側のローカル変数 `x` を読み取りまたは書き込んでいます。 |
+| ``NAME exige exatamente uma função literal como argumento: `NAME(function ... end)` `` | 引数が 1 つの関数リテラルではありません (名前、引数なし、2 つの引数、文字列、テーブル、別のマクロ)。 |
+| `NAME usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)` | 呼び出しが 1 行だけで書かれています。 |
+| `NAME não pode ficar dentro de outra NAME (regra: uma chamada por vez)` | 呼び出しが別の呼び出しの内側にあります。 |
+| ``NAME usado fora de chamada direta (regra: só `NAME(function ... end)`)`` | 名前が値として使われています (`local w = AW_NO_VIRTUALIZE`)。または、名前や呼び出しの後に `.x` が続いています。 |
+| `AW_NO_VIRTUALIZE exige o chunk virtualizado inteiro (VmScope::Chunk): REASON` | ファイル全体を VM に入れられませんでした。どの別名を書いても、常に `AW_NO_VIRTUALIZE` と表示されます。 |
+
+`REASON` は次のいずれかです。
+
+| 理由 | 発生する場合 |
+|---|---|
+| `Setfenv` | スクリプトが `setfenv` に言及しています。 |
+| `Getfenv` | スクリプトが `getfenv()`、`getfenv(0)`、`getfenv(1)` 以外の形で `getfenv` を使っています。より高いレベル、関数または変数の引数、値としての `getfenv`、文字列 `"getfenv"` が該当します。 |
+| `StringMacro` | スクリプトが `AW_ONCESTR` を使っています。 |
+| `Unsupported` | ファイルが VM でモデル化されていない構文を使っています。 |
+
+## 関連項目
+- [AW_VIRTUALIZE](/obfuscator/macros/virtualization/aw-virtualize)
+- [AW_NO_UPVALUES](/obfuscator/macros/virtualization/aw-no-upvalues)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)

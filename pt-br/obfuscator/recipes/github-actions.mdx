@@ -1,0 +1,38 @@
+---
+title: "GitHub Actions"
+description: "Ofusque os scripts automaticamente a cada push."
+order: 40
+---
+
+Guarde a chave em Settings, Secrets and variables, Actions, com o nome `AW_KEY`. A chave precisa de `obf.write`.
+
+O fluxo usa o script `ofuscar-pasta.mjs` de [Ofuscar uma pasta com Node](/obfuscator/recipes/node-folder), salvo na raiz do repositório.
+
+```txt
+# .github/workflows/ofuscar.yml
+name: Ofuscar scripts
+on:
+  push:
+    branches: [main]
+jobs:
+  ofuscar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node ofuscar-pasta.mjs src dist strong
+        env:
+          AW_KEY: ${{ secrets.AW_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scripts-ofuscados
+          path: dist/
+```
+
+<Callout type="warn" title="Cada push gasta cota">
+Cada arquivo ofuscado gasta cota ou crédito. Se o repositório tem muitos arquivos, restrinja o gatilho (por exemplo, só tags de versão).
+</Callout>
+
+Veja [Segurança](/obfuscator/getting-started/security) para saber como cuidar da chave.

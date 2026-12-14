@@ -1,0 +1,38 @@
+---
+title: "GitHub Actions"
+description: "Obfuscate your scripts automatically on every push."
+order: 40
+---
+
+Store the key in Settings, Secrets and variables, Actions, with the name `AW_KEY`. The key needs `obf.write`.
+
+The workflow uses the `obfuscate-folder.mjs` script from [Obfuscate a folder with Node](/obfuscator/recipes/node-folder), saved at the root of the repository.
+
+```txt
+# .github/workflows/obfuscate.yml
+name: Obfuscate scripts
+on:
+  push:
+    branches: [main]
+jobs:
+  obfuscate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node obfuscate-folder.mjs src dist strong
+        env:
+          AW_KEY: ${{ secrets.AW_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obfuscated-scripts
+          path: dist/
+```
+
+<Callout type="warn" title="Every push spends quota">
+Every obfuscated file spends quota or credit. If the repository has many files, narrow the trigger (for example, version tags only).
+</Callout>
+
+See [Security](/obfuscator/getting-started/security) for how to handle the key.

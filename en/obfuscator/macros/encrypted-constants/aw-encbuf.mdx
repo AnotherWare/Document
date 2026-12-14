@@ -1,0 +1,195 @@
+---
+title: "AW_ENCBUF"
+description: "Returns a Luau buffer with the bytes of a string literal that is not written in clear in the output."
+order: 30
+---
+
+```luau
+buffer AW_ENCBUF(text: string literal)
+buffer AW_ENCBUF(text: string literal, key: integer | string literal, value: any)
+```
+Returns a `buffer` with the bytes of `text`, stored encrypted in the output. Aliases: `LPH_ENCBUF`, `LPH_BUFENC`.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: minimum, balanced, strong, maximum (all four accept both forms, same result).
+
+## Arguments
+
+| Argument | Type | Description |
+|---|---|---|
+| text | string literal | The bytes of the buffer. A single literal: no variable, table or number. |
+| key | integer or string literal | Key form only. Same rules as in [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr). |
+| value | any expression | Key form only. Evaluated at runtime; the bytes open only if it equals `key`. |
+
+## Returns
+
+A new `buffer` with the bytes of `text`, the same as `buffer.fromstring(text)`. In the key form, a `value` that is not the key raises the error `invalid` where the buffer is read.
+
+## Examples
+
+### Secret bytes as a buffer
+You work with `buffer` and want the initial bytes hidden.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local b = AW_ENCBUF("secret-buf")
+print(buffer.tostring(b), buffer.len(b))
+```
+```txt output Output (preset strong)
+secret-buf	10
+```
+
+</Tab>
+</Tabs>
+
+### Reading bytes in a function
+A key table or lookup data read byte by byte.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function checksum(b)
+    local sum = 0
+    for i = 0, buffer.len(b) - 1 do
+        sum = (sum + buffer.readu8(b, i)) % 256
+    end
+    return sum
+end
+
+local table_key = AW_ENCBUF("K3Y-T4BL3")
+print(checksum(table_key), buffer.readu8(table_key, 0))
+```
+```txt output Output (preset strong)
+77	75
+```
+
+</Tab>
+</Tabs>
+
+### Tied to a runtime key
+The bytes should open only when a value computed at runtime matches your key.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function key()
+    return 3000000000 + 735928559
+end
+
+local b = AW_ENCBUF("buf-secret", 3735928559, key())
+print(buffer.tostring(b))
+```
+```txt output Output (preset strong)
+buf-secret
+```
+
+</Tab>
+</Tabs>
+
+## Good usage
+
+### Keep the global `buffer` untouched
+
+```luau
+local b = AW_ENCBUF("secret-buf")
+print(buffer.len(b))
+```
+The macro becomes a call to the `buffer` library, so use the global as it is.
+
+### Evaluate the key form once
+
+```luau
+local b = AW_ENCBUF("buf-secret", 3735928559, key())
+```
+The key form opens the bytes each time the macro is evaluated. Keep the buffer in a local and reuse it.
+
+## Bad usage
+
+### A local named `buffer`
+
+```luau
+local buffer = buffer
+local b = AW_ENCBUF("secret-buf")
+print(buffer.len(b))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_ENCBUF exige a biblioteca `buffer` livre: o script declara ou atribui `buffer`
+```
+Fix: remove the local, or give it another name.
+
+### A table of bytes
+
+```luau
+local b = AW_ENCBUF({ 1, 2, 3 })
+print(buffer.len(b))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ENCBUF exige exatamente um literal de string (`AW_ENCBUF("x")` ou `AW_ENCBUF "x"`)
+```
+Fix: write the bytes as one string literal.
+
+### Storing the macro in a variable
+
+```luau
+local make = AW_ENCBUF
+print(buffer.len(make("secret-buf")))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ENCBUF não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)
+```
+Fix: call `AW_ENCBUF("...")` directly.
+
+### A runtime value that is not the key
+
+```luau
+print(pcall(function()
+    return buffer.tostring(AW_ENCBUF("buf-secret", "k", "K"))
+end))
+```
+```txt output Output
+false	invalid
+```
+The build succeeds; the read raises `invalid`. String keys are compared exactly, case included. Fix: make `value` give exactly the key.
+
+## Rules
+
+- Luau only: it uses the `buffer` library. The script must not declare or assign `buffer`.
+- The first argument is one string literal, also in the `AW_ENCBUF "text"` call form.
+- Simple form: needs the string cipher, which all four presets have.
+- Key form: exactly 3 arguments, with the key rules and reserved names of [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr). It needs neither the string cipher nor the VM.
+- Each evaluation returns a new buffer.
+
+## Errors
+
+Every message starts with `linha N: `. With an alias, the message names the alias you wrote.
+
+| Message | When |
+|---|---|
+| ``AW_ENCBUF exige exatamente um literal de string (`AW_ENCBUF("x")` ou `AW_ENCBUF "x"`)`` | The single argument is not a string literal. |
+| `AW_ENCBUF exige a cifra de strings ligada: sem ela o literal ficaria em claro no output` | Simple form in a build without the string cipher. |
+| `` AW_ENCBUF exige a biblioteca `buffer` livre: o script declara ou atribui `buffer` `` | Simple form; the script has `local buffer` or `buffer = ...`. |
+| `AW_ENCBUF não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | The name used as a value, such as `local make = AW_ENCBUF`. |
+| `AW_ENCBUF com chave exige exatamente 3 argumentos: o literal, a chave de build e a expressão de runtime` | Key form with 2 or more than 3 arguments. |
+| `` AW_ENCBUF com chave exige a biblioteca `buffer` livre: o script declara ou atribui `buffer` `` | Key form; the script declares or assigns `buffer`. |
+
+The other key-form messages are those of [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr), with `AW_ENCBUF` in place of `AW_ENCSTR`. Every key-form message ends with ``(forma aceita: `AW_ENCBUF(<string>, <chave inteira ou string>, <expr de runtime>)`)``.
+
+Runtime: a `value` that is not the key raises `invalid` where the buffer is read.
+
+## See also
+
+- [Encrypted constants](/obfuscator/macros/encrypted-constants)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [Luau target](/obfuscator/targets/luau)
+- [LPH compatibility](/obfuscator/macros/lph-compatibility)

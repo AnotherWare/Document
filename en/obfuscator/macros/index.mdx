@@ -1,0 +1,135 @@
+---
+title: "Macros"
+description: "Names you write in your Luau code to ask the obfuscator for special handling."
+order: 50
+---
+
+A macro is a special name you write in your Luau code. The obfuscator reads it, does its work and removes the macro from the output. The protected script never sees it.
+
+Macros live inside the code you send in the `source` field of `POST /obf/v1/jobs`. There is no separate field. See [Jobs](/obfuscator/api/category/jobs).
+
+Today macros work in the Luau target, the only one available. Each macro page has a tab per target, and new tabs appear when a target ships. See [Targets](/obfuscator/targets).
+
+```luau
+local secret = AW_ENCSTR("my-password")
+print(secret)
+```
+
+## Forms
+
+| Form | Example | Meaning |
+|---|---|---|
+| Value | `AW_LINE` | Replaced by a value (number, `true`). |
+| Call | `AW_ENCSTR("text")` | Takes arguments and becomes other code. |
+| Attribute | `AW_ATTRIBUTES(AW_VM(NONE))` | First statement of a file or function. Changes how it is obfuscated. |
+
+## Rules
+
+- The name must be free. A macro is only a global your script does not declare. After `local AW_LINE = 1` or `AW_LINE = 1`, the name is yours and the macro is gone.
+- The prefixes `AW_` and `LPH_` are reserved. An unknown name with that prefix is a build error, so it never turns into `nil` silently.
+- Lines never move. `AW_LINE` and error messages keep pointing at your original file.
+- Write the macro in the documented form, usually a direct call with literals. Storing it in a variable (`local f = AW_ENCSTR`) is an error.
+- Macros work in all four presets, except where a page says otherwise. See [Presets](/obfuscator/getting-started/presets).
+
+## Run without obfuscating
+
+Without obfuscation the macros do not exist and the script breaks. Put this block at the top of the file:
+
+```luau
+if not AW_OBFUSCATED then
+    AW_LINE = 0
+    AW_VERSION = 0
+    AW_ENCSTR = function(s) return s end
+    AW_ENCNUM = function(n) return n end
+    AW_ENCBUF = function(s) return buffer.fromstring(s) end
+    AW_ONCESTR = function(s) return s end
+    AW_VIRTUALIZE = function(f) return f end
+    AW_NO_VIRTUALIZE = function(f) return f end
+    AW_NO_UPVALUES = function(f) return f end
+    AW_ENCFUNC = function(f) return f end
+    AW_ENCRYPT = AW_ENCFUNC
+    AW_ASSUME = function(value) return value end
+    AW_OPAQUE = function(b) return b end
+    AW_REWRITE = function(value) return value end
+    AW_ATTRIBUTES = function() end
+    AW_VM = function() end
+    AW_PRESET = function() end
+    AW_OPTIMIZE = function() end
+    AW_TRANSFORM = function() end
+    AW_INLINE = function() end
+    AW_UNROLL = function() end
+    AW_ERROR_HANDLING = function() end
+end
+
+-- your code starts here
+```
+
+While obfuscating, `AW_OBFUSCATED` is `true`, so the whole block is deleted. Without obfuscation it is `nil` and the block creates a plain version of each macro. Copy only the lines for the macros you use.
+
+<Callout type="warn" title="No local, no elseif">
+Write the block functions as globals (`AW_ENCSTR = function ...`). With `local AW_ENCSTR = ...` the name becomes yours and the macro stops working when obfuscated.
+
+The block is deleted only when the `if` is exactly `if AW_OBFUSCATED then` or `if not AW_OBFUSCATED then`, with no `elseif`. See [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated).
+</Callout>
+
+## Errors
+
+A misused macro produces no output. The API answers `422` and the `error` field carries the engine message, usually with the line number. The engine messages are in Portuguese. The charge is refunded (`refunded`). See [Errors and retries](/obfuscator/getting-started/errors-and-retries).
+
+```json
+{
+  "error": "linha 3: AW_ENCNUM exige exatamente um literal numérico, ou a forma com chave",
+  "job_id": "8c1e2f4a-6b3d-4e5f-9a7b-1c2d3e4f5a6b",
+  "status": "failed",
+  "refunded": true
+}
+```
+
+Two messages can appear for any macro:
+
+| Message | When |
+|---|---|
+| `linha 5: duas macros se sobrepõem (a da linha 5 fica dentro da reescrita da linha 4): a de dentro não seria aplicada; separe-as` | A macro sits inside the text another macro rewrites. |
+| `linha 2: AW_FOO não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | The name does not exist or was used as a value. |
+
+## All macros
+
+The `LPH_*` names also work. See [LPH compatibility](/obfuscator/macros/lph-compatibility).
+
+| Macro | Purpose | Category |
+|---|---|---|
+| `AW_OBFUSCATED` | `true` while obfuscating. Deletes the dead branch. | [Compile values](/obfuscator/macros/compile-values/aw-obfuscated) |
+| `AW_LINE` | The line of the macro in your file. | [Compile values](/obfuscator/macros/compile-values/aw-line) |
+| `AW_VERSION` | A number with the engine version. | [Compile values](/obfuscator/macros/compile-values/aw-version) |
+| `AW_ENCSTR` | Hides a string. Accepts a runtime key. | [Encrypted constants](/obfuscator/macros/encrypted-constants/aw-encstr) |
+| `AW_ENCNUM` | Hides a number. Accepts runtime checks. | [Encrypted constants](/obfuscator/macros/encrypted-constants/aw-encnum) |
+| `AW_ENCBUF` | Hides a string and returns a `buffer`. | [Encrypted constants](/obfuscator/macros/encrypted-constants/aw-encbuf) |
+| `AW_ONCESTR` | A string that can be read only once. | [Encrypted constants](/obfuscator/macros/encrypted-constants/aw-oncestr) |
+| `AW_VIRTUALIZE` | The function must run in the VM, or the build fails. | [Virtualization](/obfuscator/macros/virtualization/aw-virtualize) |
+| `AW_NO_VIRTUALIZE` | Keeps the function as plain Luau, outside the VM. | [Virtualization](/obfuscator/macros/virtualization/aw-no-virtualize) |
+| `AW_NO_UPVALUES` | Replaces captured constants with their values. | [Virtualization](/obfuscator/macros/virtualization/aw-no-upvalues) |
+| `AW_ENCFUNC` | Encrypts the strings and numbers of a function with a key. Also `AW_ENCRYPT`. | [Encrypted functions](/obfuscator/macros/encrypted-functions/aw-encfunc) |
+| `AW_ATTRIBUTES` | Container for attributes. | [Attributes](/obfuscator/macros/attributes/aw-attributes) |
+| `AW_VM` | No VM, normal VM or strong VM (file). | [Attributes](/obfuscator/macros/attributes/aw-vm) |
+| `AW_PRESET` | Changes the protection level (file). | [Attributes](/obfuscator/macros/attributes/aw-preset) |
+| `AW_OPTIMIZE` | Only level 1 exists. | [Attributes](/obfuscator/macros/attributes/aw-optimize) |
+| `AW_TRANSFORM` | Flattens control flow without the VM. | [Attributes](/obfuscator/macros/attributes/aw-transform) |
+| `AW_INLINE` | Replaces calls to a small function with its body. | [Attributes](/obfuscator/macros/attributes/aw-inline) |
+| `AW_UNROLL` | Unrolls short `for` loops. | [Attributes](/obfuscator/macros/attributes/aw-unroll) |
+| `AW_ERROR_HANDLING` | Turns the original line in errors on or off (file). | [Attributes](/obfuscator/macros/attributes/aw-error-handling) |
+| `AW_ASSUME` | Replaces a read with the value you promise. | [Compiler control](/obfuscator/macros/compiler-control/aw-assume) |
+| `AW_OPAQUE` | A `true` or `false` that is hard to guess. | [Compiler control](/obfuscator/macros/compiler-control/aw-opaque) |
+| `AW_REWRITE` | Rewrites a `bit32` operation in an equivalent form. | [Compiler control](/obfuscator/macros/compiler-control/aw-rewrite) |
+
+<Callout type="info" title="Not available yet">
+These forms are not available. Each one is a build error, never ignored silently:
+
+- `AW_TRANSFORM` forms `EXTRACT(GLOBALS)`, `EXTRACT(CONSTANTS)` and `REWRITE_NAMECALLS`.
+- `AW_OPTIMIZE(0)` and `AW_OPTIMIZE(2)`. Only level 1 exists.
+- `AW_INLINE(false)` and `AW_UNROLL(false)`.
+- `AW_VM(NONE)` and `AW_VM(STRONG)` per function. Use `AW_NO_VIRTUALIZE` for a single function.
+- `AW_PRESET`, `AW_OPTIMIZE`, `AW_TRANSFORM` and `AW_ERROR_HANDLING` per function. They are per file.
+- Keys starting with an opening brace in `AW_ENCSTR` and `AW_ENCBUF`.
+- Macros inside an `AW_ENCFUNC` function, and interpolated strings in it.
+- Attributes written without the `AW_` prefix, `VM(OPAL)`, `VM(ONYX)` and `LPH_*` names that are not in the [compatibility table](/obfuscator/macros/lph-compatibility).
+</Callout>

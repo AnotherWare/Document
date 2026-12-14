@@ -1,0 +1,148 @@
+---
+title: "Erros e repetição"
+description: "O formato dos erros, quais vale repetir e o que fazer quando a conexão cai."
+order: 50
+---
+
+## Formato dos erros
+
+```json
+{ "error": "mensagem legível", "code": "código estável" }
+```
+
+- Use o status HTTP e o `code` para decidir o que fazer. Não dependa do texto de `error`: ele pode mudar.
+- Erros que acontecem depois da cobrança também trazem `job_id`, `status: "failed"` e, quando o valor já voltou, `refunded: true`.
+
+Todos os códigos estão em [Código de erro](/obfuscator/api/enum/error-code). O corpo do erro está descrito em [Erro](/obfuscator/api/object/error).
+
+| Status | Code | Cobrado? | O que fazer |
+|---|---|---|---|
+| `400` | nenhum ou `22023` | Não | Corrija o pedido, confira o ID do job ou ofusque de novo (o resultado dura 24 horas) |
+| `401` | nenhum ou `28000` | Não | Envie a chave, ou crie ou regenere a chave |
+| `402` | `AW402` | Não | Espere a cota renovar, coloque crédito ou suba de plano |
+| `403` | `42501` ou `AW403` | Não | Crie uma chave com o escopo, ou use um preset coberto ou coloque crédito |
+| `404` | nenhum | Não | Confira a URL (ela tem que começar com `https://api.anotherware.net/obf/v1`) |
+| `413` | nenhum | Não no script, devolvido no resultado | Divida o script ou use um preset mais leve |
+| `422` | nenhum | Devolvido | Corrija o erro de sintaxe na linha indicada |
+| `429` | `53400` ou `AW429` | Não | Espere o minuto virar, ou um job terminar |
+| `500` | nenhum | Confira o extrato | Tente de novo; se repetir, fale com o suporte |
+| `502`, `503`, `504` | nenhum | Devolvido | Tente de novo |
+
+As exceções são o `503` com `não foi possível fechar o job`, em que a cobrança volta sozinha em até 3 minutos, e a conexão que cai sem resposta (abaixo).
+
+## Quais erros repetir
+
+| Status | Repetir? | Como |
+|---|---|---|
+| `429` (`53400`) | Sim | Espere até o próximo minuto. |
+| `429` (`AW429`) | Sim | Espere alguns segundos. |
+| `502`, `503`, `504` | Sim | Espere 1 s, depois 2 s, depois 4 s... e pare depois de 4 tentativas. |
+| `400`, `401`, `402`, `403`, `404`, `413`, `422` | Não | O pedido, a chave, a conta ou o código precisa mudar. |
+
+É seguro porque, nos erros que valem repetir, a cobrança não aconteceu (`429`) ou foi devolvida (`502`, `503`, `504`). Você não paga duas vezes.
+
+<Tabs>
+<Tab value="JavaScript">
+
+```js
+async function comRepeticao(fn, tentativas = 4) {
+  for (let i = 0; ; i++) {
+    const r = await fn();
+    if (![429, 502, 503, 504].includes(r.status) || i + 1 >= tentativas) return r;
+    await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i)); // 1 s, 2 s, 4 s
+  }
+}
+```
+
+</Tab>
+<Tab value="Python">
+
+```py
+import time
+
+def com_repeticao(fn, tentativas=4):
+    for i in range(tentativas):
+        status, corpo = fn()
+        if status not in (429, 502, 503, 504) or i + 1 == tentativas:
+            return status, corpo
+        time.sleep(2 ** i)  # 1 s, 2 s, 4 s
+```
+
+</Tab>
+</Tabs>
+
+Num `429`, espere o minuto virar (ou cerca de 3 s no `AW429`):
+
+```js
+if (r.status === 429) {
+  const { code } = await r.json();
+  const espera = code === "53400" ? (60 - new Date().getSeconds()) * 1000 : 3000;
+  await new Promise((ok) => setTimeout(ok, espera));
+  // tente de novo
+}
+```
+
+<Callout type="info" title="Nota">
+A conta aceita só 2 jobs ao mesmo tempo, então envie os arquivos em sequência, não em paralelo.
+</Callout>
+
+Se um `504` repetir, use um preset mais leve ou um script menor. Se um `500` repetir, fale com o suporte e informe o `job_id`, se houver.
+
+<Callout type="warn" title="Cuidado com o 503 de fechamento">
+Se a resposta trouxe `job_id` e não trouxe `refunded`, não envie o `POST` de novo na hora. Espere os 3 minutos e confira o job, para não pagar duas vezes.
+</Callout>
+
+## A conexão caiu sem resposta
+
+Não repita o `POST` às cegas. Você pode pagar duas vezes.
+
+<Steps>
+<Step>
+
+### Veja o extrato
+
+```shell
+curl "https://api.anotherware.net/obf/v1/usage" -H "Authorization: Bearer $AW_KEY"
+```
+
+Olhe os primeiros itens de `ledger`.
+
+</Step>
+<Step>
+
+### Ache o job
+
+Se houver um `quota` ou `debit` recente com `job_id`, consulte:
+
+```shell
+curl "https://api.anotherware.net/obf/v1/jobs/$JOB_ID" -H "Authorization: Bearer $AW_KEY"
+```
+
+</Step>
+<Step>
+
+### Decida pelo status
+
+- `completed`: baixe com `GET /obf/v1/jobs/ID/result`. Você não paga de novo.
+- `failed`: a cobrança voltou. Pode enviar de novo.
+- `processing` há mais de 3 minutos: consulte de novo. Ele vira `failed` e a cobrança volta.
+
+</Step>
+</Steps>
+
+```js
+const H = { Authorization: `Bearer ${process.env.AW_KEY}` };
+const API = "https://api.anotherware.net/obf/v1";
+
+const uso = (await (await fetch(`${API}/usage`, { headers: H })).json()).data;
+const ultimo = uso.ledger.find((m) => (m.kind === "quota" || m.kind === "debit") && m.job_id);
+if (ultimo) {
+  const job = (await (await fetch(`${API}/jobs/${ultimo.job_id}`, { headers: H })).json()).data;
+  if (job.status === "completed") {
+    const res = (await (await fetch(`${API}/jobs/${job.id}/result`, { headers: H })).json()).data;
+    console.log(res.output);
+  }
+}
+```
+
+Veja [Status do job](/obfuscator/api/enum/job-status). Próximo: [Limites](/obfuscator/getting-started/limits).

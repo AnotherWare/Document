@@ -1,0 +1,314 @@
+---
+title: "AW_ENCFUNC"
+description: "関数内のすべての文字列と数値をビルドキーで暗号化します。実行時キーが一致する場合にだけ関数が動作します。"
+order: 10
+---
+
+```luau
+function AW_ENCFUNC(f: function literal, key: string literal | integer literal, rtKey: any)
+```
+`f` 内のすべての文字列と数値を `key` で封印して返します。`rtKey` が `key` と等しい場合にだけ実行されます。別名: `AW_ENCRYPT`、`LPH_ENCFUNC`、`LPH_FUNCENC`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum (すべてでマクロを使え、出力も同じです)。
+
+## 引数
+| 引数 | 型 | 説明 |
+|---|---|---|
+| f | function literal | その場に書かれた `function(..) .. end` です。変数や括弧で囲んだものは使えません。文字列または数値を少なくとも 1 つ含む必要があります。内部の関数も対象です。 |
+| key | string literal または integer literal | ビルドキーです。空でない文字列、または絶対値が 1e14 未満の整数 (負の値も可) を指定します。出力には保存されません。 |
+| rtKey | 任意の式 | 関数の作成時に評価されます。`key` と同じ文字列、または `tostring` の結果がその文字列になる数値でなければなりません (キー `5` と rtKey `"5"` は一致します)。 |
+
+## 戻り値
+`rtKey` が一致する場合は、`f` と同じ動作をする関数です。一致しない場合は、呼び出すとエラー `invalid` を発生させる関数になります。`f` の本体は実行されません。
+
+## 例
+
+### 実行時に計算したキーで関数をロック解除する
+最も一般的なケースです。キーの値は、スクリプトの実行時に自分のコードから得られ、リテラルとしては書かれません。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+-- The runtime key is computed when the script runs; it is never written as a literal.
+local function licenseKey()
+    return string.rep("ab", 3) .. tostring(40 + 2)
+end
+
+local price = AW_ENCFUNC(function(qty)
+    return "total: " .. (qty * 7 + 1.5)
+end, "ababab42", licenseKey())
+
+print(price(2))
+print(price(3))
+```
+```txt output 出力 (プリセット strong)
+total: 15.5
+total: 22.5
+```
+
+</Tab>
+</Tabs>
+
+### 誤ったキー、またはキーがない場合
+`rtKey` が一致しない場合の動作です。作成は成功しますが、呼び出すと `invalid` が発生します。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local secret = AW_ENCFUNC(function()
+    return "never shown"
+end, "right", "wrong")
+
+print(pcall(secret))
+
+-- nil (or any value that is not a string or number) also counts as a wrong key
+local nokey = AW_ENCRYPT(function()
+    return "never shown"
+end, "right", nil)
+
+print(pcall(nokey))
+```
+```txt output 出力 (プリセット strong)
+false	invalid
+false	invalid
+```
+
+</Tab>
+</Tabs>
+
+### テーブルの中で、整数キーと可変長引数を使う
+このマクロは式なので、テーブルのフィールドに置けます。アップバリューと `...` も通常どおり使えます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+-- Integer key: the runtime value may be the number or its text.
+local base = 100
+
+local api = {
+    greet = AW_ENCFUNC(function(name, ...)
+        local extra = select("#", ...)
+        return "hello, " .. name .. " (" .. (base + extra) .. ")"
+    end, 73519, tonumber("73" .. "519")),
+}
+
+print(api.greet("ana"))
+print(api.greet("bob", 1, 2))
+```
+```txt output 出力 (プリセット strong)
+hello, ana (100)
+hello, bob (102)
+```
+
+</Tab>
+</Tabs>
+
+<Callout type="info" title="注記">
+プリセットによって結果は変わりません。これらの例は、`minimum`、`balanced`、`strong`、`maximum` のどれでも同じ出力になります。[プリセット](/obfuscator/getting-started/presets)を参照してください。
+</Callout>
+
+## 推奨される使い方
+
+### 実行時に生成した長いランダムキーを使う
+```luau
+-- Long random build key; the runtime value comes from your own check, not from a literal.
+local function fetchKey()
+    local parts = { "q7Rk2v9L", "m4Xw8Zp1" }
+    return table.concat(parts)
+end
+
+local unlock = AW_ENCFUNC(function()
+    return "premium features on"
+end, "q7Rk2v9Lm4Xw8Zp1", fetchKey())
+
+print(unlock())
+```
+`rtKey` の式は出力に残るため、そこにリテラルのキーを書くと露出してしまいます。短いキーは、ファイルを入手した人にオフラインで推測される可能性があります。
+
+### 誤ったキーは pcall で処理する
+```luau
+local unlock = AW_ENCFUNC(function()
+    return "premium features on"
+end, "q7Rk2v9Lm4Xw8Zp1", "not-the-key")
+
+-- A wrong key raises "invalid" when the function is called: handle it.
+local ok, result = pcall(unlock)
+if ok then
+    print(result)
+else
+    print("locked: " .. result)
+end
+```
+誤ったキーでも、作成時には失敗しません。最初の呼び出しで `invalid` が発生します。この例では、スクリプトは停止せずに `locked: invalid` を出力します。
+
+### 難読化なしでもファイルを実行できるようにする
+```luau
+-- Lets the same file run without obfuscation (the block is removed when obfuscated).
+if not AW_OBFUSCATED then
+    AW_ENCFUNC = function(f) return f end
+end
+
+local f = AW_ENCFUNC(function()
+    return "works in both"
+end, "q7Rk2v9Lm4Xw8Zp1", string.reverse("1pZ8wX4mL9v2kR7q"))
+
+print(f())
+```
+通常の Luau ではスタブが実行されます。難読化したビルドではこのブロックが削除され、関数が暗号化されます。スタブは `local` ではなくグローバルとして書いてください。[マクロ](/obfuscator/macros)を参照してください。
+
+## 避けるべき使い方
+
+### ビルドキーを変数にする
+```luau
+local KEY = "ababab42"
+
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, KEY, KEY)
+
+print(f())
+```
+ビルドは拒否されます。
+```txt
+BUILD ERROR
+awve: linha 3: AW_ENCFUNC exige a chave de build como literal de string ou número (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)
+```
+修正: キーをリテラルとして書き、`rtKey` だけを計算します。
+```luau
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "ababab42", string.rep("ab", 3) .. "42")
+
+print(f())
+```
+
+### 関数の中に別のマクロを置く
+```luau
+local f = AW_ENCFUNC(function()
+    return AW_ENCSTR("secret")
+end, "k-91x", string.lower("K-91X"))
+
+print(f())
+```
+ビルドは拒否されます。
+```txt
+BUILD ERROR
+awve: linha 1: AW_ENCFUNC contém a macro AW_ENCSTR: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)
+```
+修正: 内側のマクロを削除します。関数内の文字列はすでに暗号化されています。
+```luau
+-- The strings of the function are already encrypted: no AW_ENCSTR needed.
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "k-91x", string.lower("K-91X"))
+
+print(f())
+```
+
+### デコーダーが読むグローバルと同じ名前のローカル変数
+```luau
+local function type(x)
+    return "kind of " .. tostring(x)
+end
+
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "k-91x", string.lower("K-91X"))
+
+print(f(), type(1))
+```
+ビルドは拒否されます。
+```txt
+BUILD ERROR
+awve: linha 5: AW_ENCFUNC não pode ser usada: o script declara ou atribui `type`, que o decodificador lê (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)
+```
+修正: ローカル変数の名前を変更します。
+```luau
+local function kindOf(x)
+    return "kind of " .. tostring(x)
+end
+
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "k-91x", string.lower("K-91X"))
+
+print(f(), kindOf(1))
+```
+
+### rtKey がキーと違う方法で計算されている
+```luau
+-- The build key has upper-case letters, but the runtime value is lower-cased.
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "q7Rk2v9Lm4Xw8Zp1", string.lower("Q7RK2V9LM4XW8ZP1"))
+
+print(pcall(f))
+```
+ビルドは成功しますが、関数はロックされたままです。
+```txt
+false	invalid
+```
+修正: `rtKey` がキーとまったく同じ値 (同じ大文字小文字、同じ文字) になるようにします。
+```luau
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "q7Rk2v9Lm4Xw8Zp1", string.reverse("1pZ8wX4mL9v2kR7q"))
+
+print(pcall(f))
+```
+出力:
+```txt
+true	secret
+```
+
+## ルール
+- 引数はちょうど 3 つで、括弧で囲みます: `AW_ENCFUNC(function(..) .. end, key, rtKey)`。
+- `key` はリテラルです。変数や `"a" .. "b"` のような式は拒否されます。`1.5` のような小数部のあるキーと、1e14 以上の整数は拒否されます。`""` も拒否されます。
+- 暗号化されるのは、内部の関数を含む、関数内のすべての文字列と数値です。キーで封印されないのは、ロジック、名前、`rtKey` の式です (これらはスクリプトの他の部分と同じように保護されます)。
+- `rtKey` は文字列または数値でなければなりません。それ以外の値 (`nil` など) は、誤ったキーとして扱われます。
+- 関数内で補間文字列 (バッククォート) は使えません。`..` または `string.format` を使ってください。
+- 関数内に、他の `AW_` や `LPH_` のマクロを置くことはできません。
+- 関数内で、`AW_INLINE` を付けた関数にリテラルを渡さないでください。2 つの書き換えが重なり、ビルドが拒否されます。
+- 関数には、文字列または数値が少なくとも 1 つ必要です。
+- スクリプトで `bit32`、`string`、`table`、`ipairs`、`assert`、`type`、`tostring`、`tonumber`、`error`、`select` を宣言または代入してはいけません。また、`awfdec`、`awfK`、`awfnk` という名前を含めてもいけません。
+- 各 `AW_ENCFUNC` は独立しています。同じキーを持つ 2 つの関数が互いに影響することはありません。
+- 暗号化されたブロックが変更された場合は、誤ったキーと同じ動作になります。呼び出すと `invalid` が発生します。
+- デコーダーは、先頭の `--!` コメント (`--!native` など) の後ろに、ファイルの先頭で 1 回だけ追加されます。
+
+## エラー
+すべてのメッセージは `linha N:` で始まります。最後の 1 つを除くすべてのメッセージに、書いた名前 (`AW_ENCRYPT`、`LPH_ENCFUNC` など) が表示されます。最後の 2 つを除くすべてのメッセージは、`` (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`) `` で終わります。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| `AW_ENCFUNC exige argumentos entre parênteses` | `AW_ENCFUNC"x"` や `AW_ENCFUNC{...}` のように呼び出しています。 |
+| `AW_ENCFUNC exige exatamente 3 argumentos: a função, a chave de build e a rtKey` | 引数が 3 つより少ない、または多いです。 |
+| ``AW_ENCFUNC exige uma função anônima (`function(..) .. end`) como primeiro argumento`` | 最初の引数が変数、または括弧で囲んだ関数です。 |
+| ``AW_ENCFUNC não pode ser usada: o script declara ou atribui `X`, que o decodificador lê`` | スクリプトが `X` を宣言または代入しています。`X` は「ルール」に挙げたグローバルのいずれかです。 |
+| ``AW_ENCFUNC não pode ser usada: o script usa `awfdec`, `awfK` ou `awfnk`, nomes reservados à expansão`` | これらの名前のいずれかが、スクリプトのどこかに現れています。 |
+| `AW_ENCFUNC exige a chave de build como literal de string ou número` | キーが変数または式です。 |
+| ``AW_ENCFUNC exige chave numérica inteira com módulo menor que 1e14 (é o que `tostring` devolve em runtime)`` | キーに小数部がある (`1.5` など)、または 1e14 以上の整数です。 |
+| `AW_ENCFUNC recebeu uma chave com escape de string que o AWVE não modela` | キーの文字列に、エンジンがデコードできないエスケープ (行末のバックスラッシュなど) が含まれています。 |
+| `AW_ENCFUNC não aceita chave vazia` | キーが `""` です。 |
+| ``AW_ENCFUNC tem uma string interpolada, que ainda não é cifrada (use `..` ou `string.format`)`` | 関数内にバッククォートの文字列があります。 |
+| `AW_ENCFUNC contém a macro X: macros dentro de uma função cifrada ainda não são suportadas` | 関数内に別のマクロ `X` があります。 |
+| `AW_ENCFUNC tem um literal que o AWVE não sabe cifrar (escape de string não modelado ou número fora do alcance)` | 関数内に、エンジンがデコードできないエスケープ (行末のバックスラッシュなど) を含む文字列、または `1e999` のような数値があります。 |
+| `AW_ENCFUNC exige uma função com ao menos uma string ou um número: sem material cifrado a rtKey só decidiria um desvio` | 関数に文字列も数値もありません。 |
+| `AW_ENCFUNC não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | 名前が値として使われている (`return AW_ENCFUNC`)、またはメソッドとして使われています (`AW_ENCFUNC:x()`)。 |
+| `duas macros se sobrepõem (a da linha N fica dentro da reescrita da linha M): a de dentro não seria aplicada; separe-as` | 関数内で、`AW_INLINE` を付けた関数にリテラル (`f("secret")` など) を渡しています。 |
+
+実行時エラー: `invalid`。誤った `rtKey` で作られた関数を呼び出すと発生します。
+
+## 関連項目
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [AW_ENCNUM](/obfuscator/macros/encrypted-constants/aw-encnum)
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)
+- [暗号化された関数](/obfuscator/macros/encrypted-functions)

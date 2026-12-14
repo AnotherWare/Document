@@ -1,0 +1,88 @@
+---
+title: "Python クライアント"
+description: "Python 3 の標準ライブラリだけで動く、コピーして使える最小限のクライアントです。"
+order: 90
+---
+
+インストールするパッケージはありません。`awo.py` として保存してください。標準ライブラリだけを使い、キーは `AW_KEY` から読み取り、`429`、`502`、`503`、`504` ではリトライします。
+
+<Callout type="warn" title="サーバー専用">
+クライアント側で動作するコードでキーを使わないでください。[セキュリティ](/obfuscator/getting-started/security)を参照してください。
+</Callout>
+
+```py
+# awo.py: minimal client of the obfuscator API
+import json, os, time, urllib.error, urllib.request
+
+API = "https://api.anotherware.net/obf/v1"
+
+class ApiError(Exception):
+    def __init__(self, status, body):
+        super().__init__(f"{status}: {body.get('error')}")
+        self.status, self.code = status, body.get("code")
+        self.job_id, self.refunded = body.get("job_id"), body.get("refunded", False)
+
+class Client:
+    def __init__(self, key=None):
+        self.key = key or os.environ["AW_KEY"]
+
+    def _call(self, method, path, payload=None):
+        req = urllib.request.Request(
+            API + path, method=method,
+            data=None if payload is None else json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=70) as r:
+                return json.load(r)["data"]
+        except urllib.error.HTTPError as e:
+            try:
+                body = json.load(e)
+            except ValueError:
+                body = {"error": e.reason}
+            raise ApiError(e.code, body) from None
+
+    def obfuscate(self, source, preset="strong", attempts=4, **options):
+        for i in range(attempts):
+            try:
+                return self._call("POST", "/jobs", {"source": source, "preset": preset, **options})
+            except ApiError as e:
+                if e.status not in (429, 502, 503, 504) or i + 1 == attempts:
+                    raise
+                time.sleep(2 ** i)
+
+    def job(self, job_id):    return self._call("GET", f"/jobs/{job_id}")
+    def result(self, job_id): return self._call("GET", f"/jobs/{job_id}/result")
+    def usage(self):          return self._call("GET", "/usage")
+
+if __name__ == "__main__":
+    aw = Client()
+    print("Quota left:", aw.usage()["quota"]["remaining"])
+    with open("my_script.lua", encoding="utf-8") as f:
+        job = aw.obfuscate(f.read(), "strong")
+    with open("my_script.obf.lua", "w", encoding="utf-8") as f:
+        f.write(job["output"])
+    print("Done. Job", job["job_id"], "charged", job["charge"])
+```
+
+`timeout=70` は、1 回の難読化の上限である 55 秒（現在のテスト中の値）より長く設定しています。
+
+エラー処理を含む使用例:
+
+```py
+from awo import Client, ApiError
+
+aw = Client()
+try:
+    job = aw.obfuscate('print("hi")', "balanced", seed=2026)
+    print(job["output"])
+except ApiError as e:
+    print(e.status, e.code, e.refunded)
+    if e.status == 403 and e.code == "AW403":
+        print("This preset is above your plan.")
+    elif e.status == 422:
+        print("Syntax error:", e)
+    if e.refunded:
+        print("(the charge has already been refunded)")
+```
+
+[JavaScript クライアント](/obfuscator/recipes/javascript-client)と[エラーとリトライ](/obfuscator/getting-started/errors-and-retries)も参照してください。

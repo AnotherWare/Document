@@ -1,0 +1,36 @@
+---
+title: "Luau"
+description: "O alvo Luau, o único disponível hoje."
+order: 10
+---
+
+# Alvo: Luau
+
+```txt
+target  luau   [disponível]
+```
+O seu script é lido como Luau e o resultado roda em Luau. Todo job da API usa esse alvo.
+
+## O que isso significa
+
+| Chave | Descrição |
+|---|---|
+| Entrada | Um script Luau, como texto no campo `source`. Um script com erro de sintaxe é recusado com `422`. |
+| Saída | Código Luau que faz o mesmo que o seu script, com os mesmos números de linha nos erros. |
+| Macros | Todas as macros de [Macros](/obfuscator/macros) funcionam neste alvo, a não ser que a página da macro diga outra coisa. |
+| Conferido em | Os exemplos destas docs foram ofuscados e depois executados na linha de comando do Luau 0.749. |
+
+<Callout type="warn" title="Funções do Roblox">
+Os exemplos rodam em Luau puro, sem as globais e os serviços próprios do Roblox. O Luau do Roblox é um alvo separado, planejado. Veja [Alvos](/obfuscator/targets).
+</Callout>
+
+## Exemplo
+
+```luau
+local function greet(name)
+    return "hello, " .. name
+end
+print(greet("world"))
+```
+
+Mande isso como `source` de [Criar um job](/obfuscator/api/category/jobs), com qualquer preset. O script ofuscado também imprime `hello, world`.

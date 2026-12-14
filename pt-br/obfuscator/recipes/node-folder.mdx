@@ -1,0 +1,43 @@
+---
+title: "Ofuscar uma pasta com Node"
+description: "Ofusque todos os arquivos .lua de uma pasta, um por vez. Precisa de Node 18 ou mais novo."
+order: 30
+---
+
+Salve como `ofuscar-pasta.mjs`. Uso: `node ofuscar-pasta.mjs src dist strong`.
+
+```js
+import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+const [entrada, saida, preset = "strong"] = process.argv.slice(2);
+const API = "https://api.anotherware.net/obf/v1";
+const headers = { Authorization: `Bearer ${process.env.AW_KEY}`, "Content-Type": "application/json" };
+
+await mkdir(saida, { recursive: true });
+for (const nome of await readdir(entrada)) {
+  if (!nome.endsWith(".lua")) continue;
+  const source = await readFile(join(entrada, nome), "utf8");
+  const r = await fetch(`${API}/jobs`, { method: "POST", headers, body: JSON.stringify({ source, preset }) });
+  const body = await r.json();
+  if (!r.ok) {
+    console.error(`x ${nome}: ${r.status} ${body.error}`);
+    if (r.status === 402 || r.status === 403) break; // sem cota ou crédito: não adianta continuar
+    continue;
+  }
+  await writeFile(join(saida, nome), body.data.output);
+  const c = body.data.charge;
+  console.log(`ok ${nome}  (cota: ${c.runs}, crédito: US$ ${(c.cents / 100).toFixed(2)})`);
+}
+```
+
+<Callout type="info" title="Nota">
+Os arquivos são enviados um por vez de propósito: cada conta pode ter só 2 jobs em andamento (valor atual, em teste).
+</Callout>
+
+O que o script faz com erros:
+
+- `402` ou `403`: para tudo, porque os próximos também falhariam.
+- Outros erros: mostra e segue para o próximo arquivo.
+
+Veja [Erros e repetição](/obfuscator/getting-started/errors-and-retries) e a [receita de GitHub Actions](/obfuscator/recipes/github-actions).

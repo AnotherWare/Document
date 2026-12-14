@@ -1,0 +1,26 @@
+---
+title: "Targets"
+description: "The Lua dialects the obfuscator produces code for, and which ones are available."
+order: 40
+---
+
+A target is the Lua dialect your script is written in and the output must run on. The obfuscator reads your script in that dialect and produces code that runs on the same runtime.
+
+## Values
+
+| Target | Status | Runtime |
+|---|---|---|
+| [Luau](/obfuscator/targets/luau) | Available | Luau |
+| Roblox Luau | Planned | Roblox, with its internal functions |
+| Lua 5.x | Planned | Lua 5.1 to 5.4 |
+| LuaJIT | Planned | LuaJIT |
+
+<Callout type="info" title="Note">
+Only Luau is available today. The API takes no target option yet: every job is Luau. A planned target has no page and no examples until it ships.
+</Callout>
+
+## How the docs show targets
+
+- Every macro page has a `Targets` table with the targets where that macro works.
+- Every example sits in a tab named after the target. A new target adds its own tab, with its own input and output.
+- Examples are real runs: the output on the page is what the obfuscated script printed on that target's runtime.

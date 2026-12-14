@@ -1,0 +1,87 @@
+---
+title: "Getting started"
+description: "What you need to know, what you need to have, and the basic concepts."
+order: 20
+---
+
+## Before you start
+
+This section assumes you already know:
+
+- how to make an HTTP request (`curl`, `fetch` or similar);
+- how to read and write JSON;
+- how to write Luau scripts.
+
+## What you need
+
+You need two things.
+
+**1. Something that pays for obfuscations.** At least one of these:
+
+| Option | What it gives |
+|---|---|
+| Obfuscator subscription (Basic, Medium or Top) | A monthly quota of obfuscations |
+| Monthly bonus for subscribers of other AnotherWare plans | A few obfuscations per month, added to your quota |
+| Standalone credit | Money on the account, which pays for any obfuscation |
+
+**2. An API key.** See [Authentication](/obfuscator/getting-started/authentication).
+
+## Endpoints
+
+Base URL: `https://api.anotherware.net/obf/v1`
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/obf/v1/jobs` | Obfuscate a script (spends quota or credit) |
+| `GET` | `/obf/v1/jobs/ID` | Get a job |
+| `GET` | `/obf/v1/jobs/ID/result` | Download the obfuscated script of a job |
+| `GET` | `/obf/v1/usage` | Get the monthly quota, balance and ledger |
+
+You send and receive JSON in UTF-8. Successful responses come inside `data`. See the [API reference](/obfuscator/api).
+
+```json
+{ "source": "print('hi')", "preset": "balanced" }
+```
+
+This is the smallest possible request. It goes to `POST /obf/v1/jobs`.
+
+## Concepts
+
+| Term | What it is |
+|---|---|
+| Job | One obfuscation. It has an `id`, a `status` and, on success, a result kept for 24 hours. See [Job](/obfuscator/api/object/job). |
+| Preset | The protection level: `minimum`, `balanced`, `strong` or `maximum`. See [Presets](/obfuscator/getting-started/presets). |
+| Quota | The number of obfuscations per month that comes from your subscriptions. It resets every month. |
+| Standalone credit | Money on the account, in US cents. It does not expire and pays for any preset. |
+| Key | The `awo_...` token that identifies you. It is shown only once. |
+| Scope | A key permission: `obf.write` (obfuscate) or `obf.read` (query). See [Scope](/obfuscator/api/enum/scope). |
+| Ledger | The list of your movements: charges, refunds and credits. See [Ledger entry](/obfuscator/api/object/ledger-entry). |
+
+How the pieces fit together:
+
+1. You send a script and a preset with your key.
+2. The API checks the key's scope and per-minute limit.
+3. The API charges: quota first, then standalone credit.
+4. The obfuscator produces the result and the API returns the finished job.
+5. If something fails, the charge comes back and the ledger shows the refund.
+
+The same request can be paid in two ways. With quota left:
+
+```json
+"charge": { "runs": 1, "cents": 0 }
+```
+
+With the quota used up and credit on the account:
+
+```json
+"charge": { "runs": 0, "cents": 20 }
+```
+
+Next: [Quickstart](/obfuscator/getting-started/quickstart).
+
+<Cards>
+  <Card title="Quickstart" href="/obfuscator/getting-started/quickstart" description="Your first obfuscation" />
+  <Card title="Authentication" href="/obfuscator/getting-started/authentication" description="Keys, scopes and the per-minute limit" />
+  <Card title="Billing" href="/obfuscator/getting-started/billing" description="Quota, credit, refunds and the ledger" />
+  <Card title="Presets" href="/obfuscator/getting-started/presets" description="The four protection levels" />
+</Cards>

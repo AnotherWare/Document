@@ -1,0 +1,159 @@
+---
+title: "AW_OPTIMIZE"
+description: "レベル 1 のみ受け付けます。これはエンジンがすでに行っている処理で、他のレベルはビルドエラーになります。"
+order: 40
+---
+
+```luau
+void AW_OPTIMIZE(level: integer)
+```
+レベル `1` のみ受け付けます。これはエンジンがすでに行っている処理であり、出力はこの行を空にした場合と同じです。[AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes) の属性です。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum。
+
+## 引数
+| 引数 | 型 | 説明 |
+|---|---|---|
+| level | 整数 `0`、`1`、`2` (引用符なし) | ビルドできるのは `1` のみです。`0` と `2` は失敗します。保護に影響しない最適化は、エンジンにはありません。 |
+
+## 戻り値
+なし。出力は、コンテナの行を空にした場合とバイト単位で同一です。代わりにその行を削除すると行番号がずれるため、バイト列が変わります。
+
+## 例
+### ファイル先頭でのレベル 1
+この属性をすでに宣言しているスクリプトは、そのままビルドできます。
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_OPTIMIZE(1))
+
+local t = {}
+for i = 1, 3 do
+    t[#t + 1] = "n" .. i
+end
+print(table.concat(t, ","))
+```
+```txt output Output (preset strong)
+n1,n2,n3
+```
+
+</Tab>
+</Tabs>
+
+### LPH コンテナの中
+LPH 向けに書かれたスクリプトは `LPH_ATTRIBUTES` を使い続け、属性は `AW_` の名前で書きます。
+<Tabs>
+<Tab value="Luau">
+
+```luau
+LPH_ATTRIBUTES(AW_OPTIMIZE(1))
+
+local function f(x)
+    if x > 1 then return "big" else return "small" end
+end
+print(f(2) .. f(0))
+```
+```txt output Output (preset strong)
+bigsmall
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+### 新しいスクリプトでは書かない
+```luau
+-- no AW_OPTIMIZE line: the engine already does level 1
+local t = {}
+```
+レベル `1` は何も変更しないため、新しいスクリプトにこの属性は不要です。
+
+### すでにあるスクリプトのレベル 1 はそのまま残す
+```luau
+AW_ATTRIBUTES(AW_OPTIMIZE(1))
+```
+ビルドは受け付け、出力も同じなので、既存のスクリプトを編集する必要はありません。
+
+## 避けるべき使い方
+### レベル 2
+```luau
+AW_ATTRIBUTES(AW_OPTIMIZE(2))
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_OPTIMIZE(2) não existe: o motor não tem otimização que deixe a proteção intacta (as superinstruções, a única opção de desempenho, mudam o que o atacante precisa vencer: docs/SUPERINSTRUCTIONS.md §4); só o nível 1, o do motor, é aceito
+```
+修正: `AW_OPTIMIZE(1)` にするか、属性を削除します。
+
+### 関数の中
+```luau
+local function hot(n)
+    AW_ATTRIBUTES(AW_OPTIMIZE(1))
+    return n * 2
+end
+
+print(hot(21))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_OPTIMIZE por função não existe: as otimizações são uma por build; declare no escopo do arquivo
+```
+修正: 属性をファイルのコンテナに移すか、削除します。
+
+### コンテナ内の LPH 名
+```luau
+LPH_ATTRIBUTES(LPH_OPTIMIZE(1))
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: LPH_OPTIMIZE não é um atributo conhecido de LPH_ATTRIBUTES (atributos: AW_VM, AW_PRESET, AW_OPTIMIZE, AW_TRANSFORM, AW_INLINE, AW_UNROLL, AW_ERROR_HANDLING)
+```
+修正: `LPH_ATTRIBUTES(AW_OPTIMIZE(1))` と書きます。
+
+### AW_VM(NONE) との併用
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_OPTIMIZE(1))
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_OPTIMIZE exige um modo com VM (Virtualization ou Ultra): sem VM não há o que otimizar
+```
+修正: VM なしでビルドするファイルから `AW_OPTIMIZE` を削除します。
+
+## ルール
+- ファイルのコンテナにのみ書けます。
+- 引数は引用符なしの整数をちょうど 1 つ。`"1"`、`1.0`、`-1`、`3`、`max` はエラーです。
+- ビルドできるのは `1` のみで、出力はコンテナの行を空にした場合と同じです。
+- VM なしでビルドするファイルでは使えません。同じコンテナ内の `AW_VM(NONE)` も該当します。
+
+## エラー
+| メッセージ | 発生条件 |
+|---|---|
+| `AW_OPTIMIZE(2) não existe: o motor não tem otimização que deixe a proteção intacta (as superinstruções, a única opção de desempenho, mudam o que o atacante precisa vencer: docs/SUPERINSTRUCTIONS.md §4); só o nível 1, o do motor, é aceito` | レベルが `0` または `2` (メッセージ中のレベルは変わります)。 |
+| `AW_OPTIMIZE aceita exatamente um argumento, o nível inteiro: 0, 1 ou 2` | それ以外の引数、または引数が複数ある。 |
+| `AW_OPTIMIZE por função não existe: as otimizações são uma por build; declare no escopo do arquivo` | 関数の中に書かれている。 |
+| `AW_OPTIMIZE exige um modo com VM (Virtualization ou Ultra): sem VM não há o que otimizar` | VM なしのビルド。同じコンテナに `AW_VM(NONE)` がある場合など。 |
+| ``AW_OPTIMIZE exige argumentos entre parênteses (`AW_OPTIMIZE(..)`)`` | `AW_OPTIMIZE()`。 |
+| `AW_OPTIMIZE repetido no mesmo AW_ATTRIBUTES (regra: cada atributo uma vez por contêiner)` | 1 つのコンテナに `AW_OPTIMIZE` が 2 つある。 |
+| ``AW_OPTIMIZE usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_OPTIMIZE(..))`)`` | `AW_OPTIMIZE` がコンテナの外に書かれている。 |
+
+<Callout type="info" title="注記">
+API のエラーでは、メッセージの前に `linha N: ` が付きます。
+</Callout>
+
+## 関連項目
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_PRESET](/obfuscator/macros/attributes/aw-preset)
+- [LPH compatibility](/obfuscator/macros/lph-compatibility)

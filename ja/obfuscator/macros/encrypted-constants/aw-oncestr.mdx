@@ -1,0 +1,204 @@
+---
+title: "AW_ONCESTR"
+description: "ファイルのトップレベルで一度だけ読み取られることがビルド時に保証される、文字列リテラルを返します。"
+order: 40
+---
+
+```luau
+string AW_ONCESTR(text: string literal)
+```
+`text` を返します。この文字列が一度しか読み取られないことは、ビルド時に検証されます。エイリアスはありません。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: balanced、strong、maximum。`minimum` プリセットではこのマクロは拒否されます(文字列保護レベルがないためです)。
+
+## 引数
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| text | 文字列リテラル | リテラル 1 つのみです。変数、`..`、リテラルを囲む括弧、2 つ目の引数は使えません。 |
+
+## 戻り値
+
+文字列 `text` です。検証は難読化中に行われます。コードが値を 2 回読み取る可能性がある場合は、ビルドが失敗し、その理由が表示されます。
+
+## 使用例
+
+### 秘密の文字列をその場で一度だけ使う
+ライセンスキーやトークンを、書いた場所でそのまま使う場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+print(AW_ONCESTR("license-key-7731"):upper())
+```
+```txt output Output (preset strong)
+LICENSE-KEY-7731
+```
+
+</Tab>
+</Tabs>
+
+### 一度だけ読み取る local を経由する
+値を他に渡す前に、いったん local に入れたい場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local token = AW_ONCESTR("session-token") .. "-v2"
+
+local function connect(t)
+    return "connected with " .. t
+end
+
+print(connect(token))
+```
+```txt output Output (preset strong)
+connected with session-token-v2
+```
+
+</Tab>
+</Tabs>
+
+`token` はトップレベルで一度だけ読み取られ、引数として渡されます。関数がこの local をキャプチャすることはありません。
+
+### トップレベルの `if` の中で
+秘密の文字列を、片方の分岐でのみ使う場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local debug_mode = false
+
+if not debug_mode then
+    print(AW_ONCESTR("production banner"))
+end
+```
+```txt output Output (preset strong)
+production banner
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+
+### トップレベルで使い切る
+
+```luau
+print(AW_ONCESTR("license-key-7731"):upper())
+```
+マクロと、その値のすべての読み取りは、ファイルのトップレベルのコードにあり、ループや関数の外になければなりません。
+
+### 値はキャプチャせずに渡す
+
+```luau
+local token = AW_ONCESTR("session-token") .. "-v2"
+print(connect(token))
+```
+関数は値を引数として受け取れますが、関数本体の中から local を使うことはできません。
+
+## 避けるべき使い方
+
+### `minimum` プリセットでビルドする
+
+```luau
+print(AW_ONCESTR("license-key-7731"))
+```
+`minimum` プリセットでの結果:
+```txt
+BUILD ERROR
+awve: AW_ONCESTR requer StringProtectionLevel (L1..L5): sem ele a macro não tem runtime e não pode ficar no output
+```
+修正方法: `balanced`、`strong`、`maximum` のいずれかを使うか、すべてのプリセットで使える [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr) を使用してください。
+
+### 関数の中で使う
+
+```luau
+local function getKey()
+    return AW_ONCESTR("license-key-7731")
+end
+
+print(getKey())
+```
+```txt output Build error
+BUILD ERROR
+awve: análise de strings rejeitou o chunk:
+  linha 2, coluna 12: AW_ONCESTR (one-shot) não pode ficar dentro de função (regra: apenas no nível superior do chunk, inclusive em funções passadas como argumento)
+```
+修正方法: マクロをトップレベルに移して値を関数に渡すか、[AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr) を使用してください。
+
+### ループの中で使う
+
+```luau
+for i = 1, 3 do
+    print(i, AW_ONCESTR("license-key-7731"))
+end
+```
+```txt output Build error
+BUILD ERROR
+awve: análise de strings rejeitou o chunk:
+  linha 2, coluna 14: AW_ONCESTR (one-shot) não pode ficar dentro de laço (regra: fora de while/repeat/for, em qualquer profundidade)
+```
+修正方法: 繰り返しのたびに使う値は、一度きりの読み取りではありません。[AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr) を使用してください。
+
+### local を 2 回読み取る
+
+```luau
+local key = AW_ONCESTR("license-key-7731")
+print(key)
+print(#key)
+```
+```txt output Build error
+BUILD ERROR
+awve: análise de strings rejeitou o chunk:
+  linha 1, coluna 13: `key` (de AW_ONCESTR) deve ser lida exatamente uma vez (regra: leitura única), mas é lida 2 vez(es)
+```
+修正方法: 値が必要な場所でマクロを直接使うか、値を複数回使う場合は [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr) を使用してください。
+
+## ルール
+
+- `minimum` プリセットでは受け付けられません。
+- ファイルのトップレベルでのみ使えます。ループ(`while`、`repeat`、`for`)や関数の中では、どれだけ深くても使えません。トップレベルの `if` や `do` の中は問題ありません。
+- `local` では、1 つの名前に対する単一の値としてのみ使えます(`local x = AW_ONCESTR("k")`)。マクロはその値の一部であっても構いません(`AW_ONCESTR("k") .. "!"`)。
+- その local は、トップレベルでちょうど 1 回だけ読み取る必要があり、関数にキャプチャされたり、再代入されたり、コピー(`local y = x`)されたりしてはいけません。
+- グローバルやフィールドへの代入はできません(`g = AW_ONCESTR("k")`、`t.k = AW_ONCESTR("k")`)。
+- `_G`、`getfenv`、`setfenv` を使用するファイルでは使えません。
+- 同じテキストを持つ 2 つのマクロは、それぞれ独立したエントリとして扱われます。
+- このマクロを使うファイルでは、トップレベルのコードはネイティブの Luau のまま VM の外に残ります。関数は引き続き 1 つずつ仮想化されますが、トップレベルのコードの local を使う関数は対象外です。
+- 同じファイル内で [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize) と併用することはできません。
+
+## エラー
+
+位置と使い方に関するルール違反は、行と列の情報とともにまとめて `análise de strings rejeitou o chunk:` の下に報告されます(「避けるべき使い方」を参照)。`NAME` はユーザーの local の名前です。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| `AW_ONCESTR requer StringProtectionLevel (L1..L5): sem ele a macro não tem runtime e não pode ficar no output` | `minimum` プリセットの場合。 |
+| `AW_ONCESTR exige exatamente um argumento literal de string (regra: argumento literal único, sem expressões, sem escape não suportado)` | 引数が 1 つの文字列リテラルでない場合(`..`、変数、括弧、2 つの引数)。 |
+| `AW_ONCESTR (one-shot) não pode ficar dentro de laço (regra: fora de while/repeat/for, em qualquer profundidade)` | `while`、`repeat`、`for` の中にある場合。 |
+| `AW_ONCESTR (one-shot) não pode ficar dentro de função (regra: apenas no nível superior do chunk, inclusive em funções passadas como argumento)` | いずれかの関数の中にある場合。 |
+| ``AW_ONCESTR em `local` só é permitido no inicializador único de um único local (regra: inicializador único de um único local)`` | `local a, b = AW_ONCESTR("k"), 1` の場合。 |
+| ``AW_ONCESTR não pode ser atribuído a global ou campo (regra: só uso direto ou `local x = ..` com leitura única; vale para a atribuição inteira, não só `x = AW_ONCESTR(...)`)`` | `g = AW_ONCESTR("k")` や `t.k = AW_ONCESTR("k")` の場合。 |
+| ``AW_ONCESTR usado fora de chamada direta (regra: só `AW_ONCESTR(<literal de string>)`; valor, método e indexação são proibidos)`` | `local f = AW_ONCESTR` の場合。 |
+| ``AW_ONCESTR em chunk com ambiente dinâmico (regra: sem ambiente dinâmico; `_G`, `getfenv` e `setfenv` podem redefinir `AW_ONCESTR` em tempo de execução)`` | ファイルが `_G`、`getfenv`、`setfenv` を使用している場合。 |
+| `` `NAME` (de AW_ONCESTR) deve ser lida exatamente uma vez (regra: leitura única), mas é lida N vez(es) `` | local が 0 回、または 2 回以上読み取られている場合。 |
+| ``a leitura de `NAME` (de AW_ONCESTR) deve ficar no nível superior, fora de laços e funções (regra: leitura no nível superior)`` | local がループや関数の中で読み取られている場合。 |
+| `` `NAME` (de AW_ONCESTR) não pode ser capturada por closure (regra: sem captura) `` | 関数が local を使用している場合。 |
+| `` `NAME` (de AW_ONCESTR) não pode ser reatribuída (regra: sem reatribuição) `` | local に別の値が代入されている場合。 |
+| `` `NAME` (de AW_ONCESTR) não pode ser copiada para outra variável (regra: sem alias) `` | `local y = x` や `x = x .. "!"` の場合。 |
+| `AW_NO_VIRTUALIZE exige o chunk virtualizado inteiro (VmScope::Chunk): StringMacro` | 同じファイルで `AW_NO_VIRTUALIZE` も使用している場合。 |
+
+## 関連項目
+
+- [暗号化された定数](/obfuscator/macros/encrypted-constants)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr): 何回でも読み取れる文字列。
+- [プリセット](/obfuscator/getting-started/presets)
+- [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize)

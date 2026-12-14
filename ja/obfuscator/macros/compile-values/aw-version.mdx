@@ -1,0 +1,180 @@
+---
+title: "AW_VERSION"
+description: "スクリプトを難読化したエンジンのバージョンを、1 つの数値に置き換えます。"
+order: 30
+---
+
+```luau
+number AW_VERSION
+```
+エンジンのバージョンを数値に置き換えます。値は、メジャー × 10000 + マイナー × 100 + パッチです。エイリアス: `LPH_VERSION`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum(4 つすべてで使用でき、結果も同じです)。
+
+## 引数
+
+なし。名前は括弧を付けずに書きます。
+
+## 戻り値
+
+数値リテラルです。エンジン `0.1.0` なら `100` になります。難読化しない場合、この名前は `nil` です。
+
+## 使用例
+
+### エンジンのバージョンを出力する
+スクリプト自身に、どのエンジンでビルドされたかを報告させたい場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+print("engine", AW_VERSION)
+```
+```txt output Output (preset strong)
+engine	100
+```
+
+</Tab>
+</Tabs>
+
+数値はエンジンに連動するため、新しいエンジンでは異なる値が出力されます。どのバージョンで実行されたかは、ジョブの `engine_version` フィールドで確認できます。詳しくは [ジョブ](/obfuscator/api/category/jobs) をご覧ください。
+
+### エンジンの最小バージョンを必須にする
+スクリプトが特定のエンジンバージョンの動作に依存していて、古いビルドでは動作を拒否させたい場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_VERSION = 0
+end
+
+if AW_OBFUSCATED and AW_VERSION < 100 then
+    error("rebuild with engine 0.1.0 or newer")
+end
+
+print("engine ok:", AW_VERSION)
+```
+```txt output Output (preset strong)
+engine ok:	100
+```
+
+</Tab>
+</Tabs>
+
+`AW_OBFUSCATED and` の部分により、shim の値が `0` になる難読化なしの実行では、このチェックがスキップされます。
+
+### 数値をテキストに戻す
+バージョンを `major.minor.patch` の形式で表示したい場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function versionText(v)
+    local major = v // 10000
+    local minor = (v // 100) % 100
+    local patch = v % 100
+    return string.format("%d.%d.%d", major, minor, patch)
+end
+
+print(versionText(AW_VERSION))
+```
+```txt output Output (preset strong)
+0.1.0
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+
+### 文字列ではなく数値で比較する
+
+```luau
+if AW_OBFUSCATED and AW_VERSION < 100 then
+    error("rebuild with engine 0.1.0 or newer")
+end
+```
+`AW_VERSION` は数値なので、`<` や `>=` でバージョンの順序を正しく比較できます。
+
+### shim の値はshim ブロック内でだけ設定する
+
+```luau
+if not AW_OBFUSCATED then
+    AW_VERSION = 0
+end
+```
+ブロックはビルドから削除されるので、そこではマクロの名前は未使用のままであり、通常の実行では数値が得られます。
+
+## 避けるべき使い方
+
+### バージョン文字列と比較する
+
+```luau
+if AW_VERSION == "0.1.0" then
+    print("engine 0.1.0")
+else
+    print("unknown engine")
+end
+```
+値は文字列ではなく数値の `100` なので、この判定は常に偽になります。
+```txt
+unknown engine
+```
+修正方法: `if AW_VERSION == 100 then` と書くか、3 つ目の例のようにテキストに変換してください。
+
+### shim ブロックの外でデフォルト値を設定する
+
+```luau
+AW_VERSION = AW_VERSION or 0
+
+print("engine", AW_VERSION)
+```
+ビルドに残る代入があると、その名前はファイル全体でユーザーのものになり、マクロは機能しなくなります。
+```txt
+engine	0
+```
+修正方法: `AW_VERSION = 0` を `if not AW_OBFUSCATED then ... end` の中に移してください。
+
+### 呼び出し形式で書く
+
+```luau
+print("engine", AW_VERSION())
+```
+名前は数値に置き換えられ、数値の後ろに `()` を付けた形は有効な Luau ではありません。
+```txt
+BUILD ERROR
+awve: falha ao analisar o Luau: error occurred while creating ast: unexpected token `(`. (starting from line 1, character 6 and ending on line 1, character 7)
+additional information: expected `)` to close function call
+```
+修正方法: `print("engine", AW_VERSION)` と書いてください。
+
+## ルール
+
+- エンジンが変わると数値も変わります。固定の値であることを前提に保存しないでください。
+- `LPH_VERSION` も同じ数値(このエンジンのバージョン)を返します。
+- 名前は括弧を付けずに書きます。どの式の中でも使えます。
+- ファイル内のどこかに `local AW_VERSION` や `AW_VERSION` への代入があると、その名前はファイル全体でユーザーのものになります。削除されるshim ブロック内の代入は数に入りません。
+
+## エラー
+
+このマクロ固有のメッセージはありません。次のメッセージは、誤った使い方をした場合に発生します。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| `falha ao analisar o Luau: ...` | 呼び出し形式(`AW_VERSION()`)で書いた場合。名前が数値に置き換えられ、結果が有効な Luau になりません。続く部分はパーサーのメッセージです。行番号はユーザーのファイルのものですが、文字位置は名前が置き換えられた後のコードで数えられます。 |
+| `NAME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | `AW_` または `LPH_` プレフィックスの名前を綴り間違えた場合。`NAME` は書いた名前です。 |
+
+## 関連項目
+
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [AW_LINE](/obfuscator/macros/compile-values/aw-line)
+- [ジョブ](/obfuscator/api/category/jobs): `engine_version` フィールド。
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)

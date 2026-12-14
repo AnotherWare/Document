@@ -1,0 +1,287 @@
+---
+title: "AW_INLINE"
+description: "小さなローカル関数のすべての呼び出しを、その関数が返す式に置き換えます。"
+order: 60
+---
+
+```luau
+void AW_INLINE(enabled: true)
+```
+関数属性です。トップレベルの `local function` の [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes) に書くと、各呼び出しが、パラメータを引数に置き換えた戻り値の式に変わります。エイリアスはありません。`LPH_ATTRIBUTES` の中でも名前は `AW_INLINE` のままです。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum (4 つとも受け付けます。例の出力は 4 つすべてで同じです)。
+
+## 引数
+| 引数 | 型 | 説明 |
+|---|---|---|
+| enabled | `true` | `false` は拒否されます。 |
+
+## 戻り値
+
+なし。各呼び出し `f(a, b)` は `return` の式に置き換えられ、その式は括弧で囲まれるため、値はちょうど 1 つになります。宣言はファイルに残ります。難読化ツールは、引数を評価する順序も含めて結果が同じになると証明できる場合にのみ置き換えを行います。そうでない場合は、理由を示してビルドが失敗します。
+
+## 例
+
+### 小さなヘルパー関数
+ローカル変数とリテラルで呼び出される、1 行のヘルパー関数の例です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function area(w, h)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return w * h
+end
+
+local width, height = 4, 5
+print(area(width, height), area(2, 3) + 1)
+```
+```txt output Output (preset strong)
+20	7
+```
+
+</Tab>
+</Tabs>
+
+### 副作用のある引数
+引数が関数呼び出しの場合の例です。各引数は元の順序で 1 回ずつ実行され、入れ子の呼び出しもインライン化されます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function sub(a, b)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a - b
+end
+
+local log = {}
+local function note(x)
+    log[#log + 1] = x
+    return x
+end
+
+print(sub(note(10), note(3)), sub(sub(20, 5), 4))
+print(table.concat(log, ","))
+```
+```txt output Output (preset strong)
+7	11
+10,3
+```
+
+</Tab>
+</Tabs>
+
+### 呼び出しの戻り値を 1 つだけ返す
+複数の値を返すライブラリ関数をラップするヘルパーの例です。通常の Luau と同じく、括弧によって最初の値だけが残ります。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function find_b(s)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return (string.find(s, "b"))
+end
+
+local a, b = find_b("abc")
+print(a, b)
+if find_b("xbx") == 2 then
+    print("found at 2")
+end
+```
+```txt output Output (preset strong)
+2	nil
+found at 2
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+
+### 本体はパラメータだけを使った 1 つの式にする
+
+```luau
+local function sub(a, b)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a - b
+end
+```
+パラメータ、リテラル、演算子だけを使います。こうすると、呼び出しを含むどんな引数でも受け付けられ、評価順も保たれます。
+
+### 外側の値は引数として渡す
+
+```luau
+local function scaled(a, k)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a * k
+end
+```
+式の中でファイルのローカル変数を読むことはできません。パラメータとして渡せば、インライン化されたテキストが正確になります。
+
+### 戻り値の呼び出しは括弧で囲む
+
+```luau
+return (string.find(s, "b"))
+```
+括弧のない呼び出しは複数の値を返す可能性があり、インライン化された式では再現できないため、拒否されます。
+
+## 避けるべき使い方
+
+### 文として呼び出す
+
+```luau
+local function twice(a)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a * 2
+end
+
+twice(5)
+print("done")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: chamada de `twice` na linha 6 como statement: o resultado é descartado; só em posição de expressão
+```
+修正: 結果を使う (`local r = twice(5)`) か、呼び出しを削除します。
+
+### ファイルのローカル変数を読む
+
+```luau
+local scale = 3
+
+local function scaled(a)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a * scale
+end
+
+print(scaled(2))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 4: a expressão de `scaled` lê `scale`, que é local ou parâmetro em algum ponto do arquivo (upvalue ou sombra): só parâmetros, globais e literais
+```
+修正: パラメータを追加して `scaled(a, k)` とし、`scaled(2, scale)` と呼び出します。
+
+### 本体に return 以外の文がある
+
+```luau
+local function half(a)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    local h = a / 2
+    return h
+end
+
+print(half(8))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_INLINE exige que o corpo de `half` seja só `return <expr>` depois do contêiner: há 1 statement(s) antes do return
+```
+修正: `return a / 2` と書きます。
+
+### AW_UNROLL で展開されるループの中で呼び出す
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local function sq(a)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a * a
+end
+
+local s = 0
+for i = 1, 3 do
+    s = s + sq(i)
+end
+print(s)
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 10: duas macros se sobrepõem (a da linha 10 fica dentro da reescrita da linha 9): a de dentro não seria aplicada; separe-as
+```
+修正: どちらか一方の属性を外すか、展開されるループの外で関数を呼び出します。
+
+## ルール
+
+関数について:
+
+- ファイルのトップレベルにある `local function` で、宣言は 1 回だけであること (同じ名前の他のローカル変数、パラメータ、ループ変数がないこと)。グローバル関数、メソッド、無名関数、別のブロック内の関数はエラーです。
+- 本体は `return <expression>` だけで、式は 1 行に収め、`...`、関数リテラル、自分自身の呼び出し、`AW_` や `LPH_` の名前を含まないこと。
+- パラメータに `...` や重複した名前がないこと。
+- 式が読むのは、パラメータ、リテラル、およびファイル内の `local` に隠されていないグローバルだけであること。
+
+呼び出しについて:
+
+- 値として使われる、宣言の後の直接呼び出し `f(a, b)` のみ。引数の数はパラメータの数と一致している必要があります。
+- 文としての呼び出し、`f` を値として使うこと、`f` の再代入、`f(..).x`、`f(..):m()`、`f "x"`、`f {..}` は対象外です。
+- 呼び出しが少なくとも 1 つ必要です。
+- 呼び出しの中に `AW_` や `LPH_` のマクロを含めることはできません。
+
+評価順について:
+
+- リテラル引数 (数値、文字列、`true`、`false`、`nil`) は、何回使っても、まったく使わなくてもかまいません。
+- 名前の引数も、式が関数を呼び出さない限り、繰り返したり消えたりしてかまいません。
+- 引数がそれ以外 (たとえば関数呼び出し) の場合: 式で使えるのはパラメータ、リテラル、算術、比較、`..`、`not`、単項 `-` だけです (呼び出し、インデックス、`#`、`and`/`or`、グローバルは不可)。リテラルでない引数を持つパラメータは、引数の順序どおりにちょうど 1 回ずつ現れる必要があります。また、コードを実行する引数よりも前に、名前の引数を置くことはできません。
+- 改行を含むリテラル引数は、式の中で 1 回しか使えません。
+
+その他:
+
+- 行番号は変わりません。
+- 難読化せずに実行する場合、`AW_ATTRIBUTES` には shim が必要です。[Macros](/obfuscator/macros) を参照してください。
+
+## エラー
+
+すべてのメッセージは `linha N: ` で始まります。表中の `f` はユーザーの関数、`L`、`L1`、`L2` は行番号、`X`、`Y`、`N` は個数、`p` はパラメータ、`name` はユーザーのコード内の名前を表します。
+
+| メッセージ | 発生条件 |
+|---|---|
+| `AW_INLINE(false) não é suportado: a inlining sem verificação pode mudar o programa` | `false` を指定している。 |
+| `AW_INLINE aceita exatamente um argumento: true ou false` | それ以外の引数、または引数が複数ある。 |
+| `` AW_INLINE exige argumentos entre parênteses (`AW_INLINE(..)`) `` | `AW_INLINE()`。 |
+| `` AW_INLINE usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_INLINE(..))`) `` | コンテナの外に単独で書かれている。 |
+| `` AW_INLINE vale por função: declare-o no contêiner de uma `local function f(..) AW_ATTRIBUTES(AW_INLINE(true)) return <expr> end` `` | ファイルのコンテナに書かれている。 |
+| `` AW_INLINE exige uma `local function f(..)` no nível superior do arquivo, com chamadas diretas: esta é ... `` | トップレベルの `local function` ではない。末尾にその種類が入ります: `` uma função global ou de tabela (`function f()`) ``、`` um método (`function t:m()`) ``、`` uma `local function` dentro de outro bloco ou função ``、または `uma função anônima`。 |
+| `` AW_INLINE exige que o corpo de `f` seja só `return <expr>` depois do contêiner: há N statement(s) antes do return `` | `return` の前に文がある。 |
+| `` AW_INLINE exige que o corpo de `f` termine em `return <expr>` `` | 本体に `return` がない。 |
+| `` AW_INLINE exige `return <expr>` com uma só expressão em `f` (o return tem N) `` | `return a, b`。 |
+| `` AW_INLINE não aceita `...` nos parâmetros de `f` (vararg) `` | パラメータに `...` がある。 |
+| `` AW_INLINE não aceita parâmetros repetidos em `f` `` | 同じパラメータ名が 2 回ある。 |
+| `` a expressão de retorno de `f` ocupa mais de uma linha: o inlining a copiaria e mudaria a contagem de linhas `` | 式が複数行にまたがっている。 |
+| `` a expressão de retorno de `f` contém uma macro AW_/LPH_: a macro não seria expandida nas cópias `` | 式の中にマクロがある。 |
+| `` o return de `f` é uma chamada, que pode devolver vários valores: escreva `return (<chamada>)` para o inlining ser exato `` | 括弧なしの `return g(a)`。 |
+| `` a expressão de `f` contém um literal de função: não é inlinada `` | 式の中に `function ... end` がある。 |
+| `` a expressão de `f` usa `...` (vararg): não é inlinada `` | 式の中に `...` がある。 |
+| `` a expressão de `f` lê `name`, nome reservado de macro `` | 式が `AW_` または `LPH_` の名前を読んでいる。 |
+| `` a expressão de `f` lê `name`, que é local ou parâmetro em algum ponto do arquivo (upvalue ou sombra): só parâmetros, globais e literais `` | 式がファイルのローカル変数を読んでいる。 |
+| `` `f` é declarada mais de uma vez no arquivo (local, parâmetro ou variável de laço do mesmo nome): o inlining não resolve sombras `` | 同じ名前の別の宣言がある。 |
+| `` `f` é recursiva (ou usa a si mesma como valor): não é inlinada `` | 式が `f` を使っている。 |
+| `` `f` é reatribuída pela declaração global da linha L: não é inlinada `` | ファイル内の別の場所に `function f()` がある。 |
+| `` `f` é usada como valor ou reatribuída na linha L: só chamadas diretas `f(..)` são aceitas `` | `local h = f`、`{ f }`、`f = nil`。 |
+| `` `f` é indexada ou usada fora de uma chamada direta (byte N): só chamadas diretas `f(..)` são aceitas `` | `f(1).x`、`f.x`。 |
+| `` `f` não é chamada em lugar nenhum: não há o que inlinar `` | 呼び出しがない。 |
+| `` chamada de `f` na linha L antes da declaração: lá `f` ainda é um global `` | 宣言より前に呼び出しがある。 |
+| `` chamada de `f` na linha L como statement: o resultado é descartado; só em posição de expressão `` | `f(1)` が単独で 1 行に書かれている。 |
+| `` chamada de `f` na linha L fora da forma `f(args)` (sufixo, método, string ou tabela como argumento) `` | `f(1):upper()`、`f "x"`、`f {..}`。 |
+| `` chamada de `f` na linha L com X argumento(s), mas `f` tem Y parâmetro(s) `` | 引数の数が合っていない。 |
+| `` chamada de `f` na linha L contém uma macro AW_/LPH_: a macro não seria expandida dentro do texto inlinado `` | 引数の中にマクロがある。 |
+| `` chamada de `f` na linha L: o argumento N é um nome e um argumento depois dele roda código, que poderia mudar o nome antes de ele ser lido `` | `f(x, g())`。 |
+| `` chamada de `f` na linha L: um argumento que não é literal nem nome exige que a expressão de `f` só combine parâmetros e literais por operadores aritméticos, de comparação, `..` ou `not` (sem chamadas, índices, `#`, and/or, if, globais), para manter a ordem de avaliação `` | 引数に呼び出しがあり、式が純粋ではない。 |
+| `` chamada de `f` na linha L: o parâmetro `p` ocorre N vez(es) na expressão, e um argumento que não é literal exige exatamente uma ocorrência `` | 引数に呼び出しがあり、そのパラメータが 0 回または 2 回以上使われている。 |
+| `` chamada de `f` na linha L: os parâmetros ocorrem na expressão em ordem diferente da dos argumentos, o que trocaria a ordem de avaliação `` | 引数に呼び出しがある状態での `return b - a`。 |
+| `` chamada de `f` na linha L: o argumento é um nome e a expressão de `f` chama funções, que poderiam mudar o nome antes de ele ser lido `` | 名前が引数で、式が関数を呼び出している。 |
+| `` chamada de `f` na linha L: o argumento literal com quebra de linha seria duplicado e mudaria a contagem de linhas `` | 改行を含むリテラルが式の中で 2 回使われている。 |
+| `duas macros se sobrepõem (a da linha L2 fica dentro da reescrita da linha L1): a de dentro não seria aplicada; separe-as` | [AW_UNROLL](/obfuscator/macros/attributes/aw-unroll) で展開されるループの中に呼び出しがある。 |
+
+## 関連項目
+
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_UNROLL](/obfuscator/macros/attributes/aw-unroll)
+- [Macros](/obfuscator/macros)

@@ -1,0 +1,188 @@
+---
+title: "AW_PRESET"
+description: "Dá ao arquivo a proteção de um preset do motor, seja qual for o preset do pedido."
+order: 30
+---
+
+```luau
+void AW_PRESET(level: FAST | BALANCED | SECURE)
+```
+Troca as configurações de proteção do build pelas de um preset do motor. Atributo de [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes).
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum.
+
+## Argumentos
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| level | `FAST`, `BALANCED` ou `SECURE`, sem aspas | `FAST` é o preset `minimum`, `BALANCED` é `balanced`, `SECURE` é `maximum`. |
+
+## Retorno
+Nada. O arquivo é gerado como seria em um pedido com esse preset e a mesma seed.
+
+## Exemplos
+### Proteção máxima para um arquivo
+Um arquivo que sempre precisa da proteção `maximum`, seja qual for o preset do pedido.
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE))
+
+local t = {}
+for i = 1, 3 do
+    t[#t + 1] = "n" .. i
+end
+print(table.concat(t, ","))
+```
+```txt output Saída (preset strong)
+n1,n2,n3
+```
+
+</Tab>
+</Tabs>
+
+### Um arquivo leve em um pedido maximum
+Um laço quente que deve ter a proteção `minimum` quando o resto do projeto é enviado com `maximum`.
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_PRESET(FAST))
+
+local sum = 0
+for i = 1, 100000 do
+    sum = sum + i % 7
+end
+print(sum)
+```
+```txt output Saída (preset maximum)
+300000
+```
+
+</Tab>
+</Tabs>
+
+### Com AW_VM(STRONG)
+`SECURE` é o único nível que mantém a VM forte, então é o único que combina com `AW_VM(STRONG)`.
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE), AW_VM(STRONG))
+
+local function mk(k)
+    return function(v) return v * k end
+end
+print(mk(3)(14))
+```
+```txt output Saída (preset strong)
+42
+```
+
+</Tab>
+</Tabs>
+
+## Bom uso
+### Declare no contêiner do arquivo
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE))
+```
+O nível de proteção é um só por build, então o atributo só vale no topo do arquivo.
+
+### Mantenha a seed quando precisar do mesmo output
+```luau
+AW_ATTRIBUTES(AW_PRESET(BALANCED))
+```
+A seed continua vindo do seu pedido: o mesmo código e a mesma seed dão o mesmo output. Veja [Presets](/obfuscator/getting-started/presets).
+
+### Escolha SECURE quando o arquivo também pede a VM forte
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE), AW_VM(STRONG))
+```
+`FAST` e `BALANCED` desligariam a VM forte, então o build os recusa ao lado de `AW_VM(STRONG)`.
+
+## Mau uso
+### Em uma função
+```luau
+local function fast(n)
+    AW_ATTRIBUTES(AW_PRESET(FAST))
+    return n * 2
+end
+
+print(fast(21))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 2: AW_PRESET por função não existe: a intensidade é uma por build; declare no escopo do arquivo
+```
+Correção: mova o atributo para o contêiner do arquivo.
+
+### Nível entre aspas
+```luau
+AW_ATTRIBUTES(AW_PRESET("SECURE"))
+
+print("hello")
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_PRESET aceita exatamente um argumento, o nome sem aspas: FAST, BALANCED ou SECURE
+```
+Correção: `AW_PRESET(SECURE)`, em maiúsculas e sem aspas.
+
+### Com AW_VM(NONE)
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_PRESET(FAST))
+
+print("hello")
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_PRESET e AW_VM(NONE) se contradizem: um preset roda o código na VM; escolha um dos dois
+```
+Correção: deixe só um dos dois atributos.
+
+### BALANCED com AW_VM(STRONG)
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG), AW_PRESET(BALANCED))
+
+print("hello")
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_PRESET e AW_VM(STRONG) se contradizem: só AW_PRESET(SECURE) mantém a MCVM; escolha SECURE ou um dos dois
+```
+Correção: `AW_PRESET(SECURE)`, ou tire um dos dois atributos.
+
+## Regras
+- Só no contêiner do arquivo.
+- Exatamente um argumento: `FAST`, `BALANCED` ou `SECURE`, em maiúsculas, sem aspas.
+- A seed vem do seu pedido; as configurações de proteção vêm do preset.
+- Não com `AW_VM(NONE)`. Com `AW_VM(STRONG)`, só `SECURE`.
+- Precisa de um build com VM. Os quatro presets têm.
+
+## Erros
+| Mensagem | Quando |
+|---|---|
+| `AW_PRESET aceita exatamente um argumento, o nome sem aspas: FAST, BALANCED ou SECURE` | Nome desconhecido, em minúsculas, entre aspas, um número, ou mais de um argumento. |
+| `AW_PRESET por função não existe: a intensidade é uma por build; declare no escopo do arquivo` | Em uma função. |
+| `AW_PRESET exige um modo com VM (Virtualization ou Ultra): sem VM o preset ligaria a VM em silêncio` | Um build sem VM. Nenhum dos quatro presets causa isso. |
+| `AW_PRESET e AW_VM(NONE) se contradizem: um preset roda o código na VM; escolha um dos dois` | `AW_VM(NONE)` no mesmo contêiner. |
+| `AW_PRESET e AW_VM(STRONG) se contradizem: só AW_PRESET(SECURE) mantém a MCVM; escolha SECURE ou um dos dois` | `FAST` ou `BALANCED` com `AW_VM(STRONG)`. |
+| ``AW_PRESET exige argumentos entre parênteses (`AW_PRESET(..)`)`` | `AW_PRESET()`. |
+| `AW_PRESET repetido no mesmo AW_ATTRIBUTES (regra: cada atributo uma vez por contêiner)` | Dois `AW_PRESET` em um contêiner. |
+| ``AW_PRESET usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_PRESET(..))`)`` | `AW_PRESET` escrito fora do contêiner. |
+
+<Callout type="info" title="Nota">
+O erro da API põe `linha N: ` antes da mensagem.
+</Callout>
+
+## Veja também
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [Presets](/obfuscator/getting-started/presets)
+- [Preset](/obfuscator/api/enum/preset)

@@ -1,0 +1,246 @@
+---
+title: "AW_TRANSFORM"
+description: "Flattens the control flow of a file that runs without the VM."
+order: 50
+---
+
+```luau
+void AW_TRANSFORM(form: CONTROL_FLOW)
+```
+File attribute, written inside [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes) next to `AW_VM(NONE)`: flattens the control flow of the native (non-virtualized) code. Aliases: none; the name stays `AW_TRANSFORM` inside `LPH_ATTRIBUTES` too.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: minimum, balanced, strong, maximum, only with `AW_VM(NONE)` in the same container (without it all four refuse the build); the examples print the same in all four, and the attribute only changes the output in `minimum` and `balanced`.
+
+## Arguments
+| Argument | Type | Description |
+|---|---|---|
+| form | `CONTROL_FLOW`, no quotes | The only form the engine has. `REWRITE_NAMECALLS`, `EXTRACT(GLOBALS)` and `EXTRACT(CONSTANTS)` are recognized but refused. |
+
+## Returns
+
+Nothing. The container is removed from the output and its line stays empty, so no line moves. The build also turns on local renaming, which the flattening needs.
+
+## Examples
+
+### A file kept out of the VM
+The file must run as plain Luau (no VM), and you still want its control flow scrambled.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_TRANSFORM(CONTROL_FLOW))
+
+local t = {}
+local function mk(k)
+    return function(v) return v * k end
+end
+for k = 1, 4 do
+    t[#t + 1] = mk(k)(k + 1)
+end
+print(table.concat(t, ","))
+```
+```txt output Output (preset strong)
+2,6,12,20
+```
+
+</Tab>
+</Tabs>
+
+### Branch-heavy functions
+Your native file has functions with many `if`/`elseif` branches. The order of the two attributes does not matter.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_TRANSFORM(CONTROL_FLOW), AW_VM(NONE))
+
+local function step(state, ch)
+    if state == "idle" then
+        if ch == "a" then return "run" end
+        return "idle"
+    elseif state == "run" then
+        if ch == "b" then return "done" end
+        return "run"
+    end
+    return state
+end
+
+local s = "idle"
+for _, ch in ipairs({ "x", "a", "y", "b" }) do
+    s = step(s, ch)
+    print(ch, s)
+end
+```
+```txt output Output (preset strong)
+x	idle
+a	run
+y	run
+b	done
+```
+
+</Tab>
+</Tabs>
+
+### Together with AW_ENCSTR
+Encrypted strings work in the same native file.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_TRANSFORM(CONTROL_FLOW))
+
+local greeting = AW_ENCSTR("hello")
+local n = 0
+for i = 1, 3 do
+    if i % 2 == 1 then
+        n = n + i
+    end
+end
+print(greeting, n)
+```
+```txt output Output (preset strong)
+hello	4
+```
+
+</Tab>
+</Tabs>
+
+### With the balanced preset
+`minimum` and `balanced` do not flatten on their own, so this is where the attribute adds protection.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_TRANSFORM(CONTROL_FLOW))
+
+local function grade(score)
+    if score >= 90 then
+        return "A"
+    elseif score >= 70 then
+        return "B"
+    end
+    return "C"
+end
+
+print(grade(95), grade(75), grade(10))
+```
+```txt output Output (preset balanced)
+A	B	C
+```
+
+</Tab>
+</Tabs>
+
+`strong` and `maximum` already flatten the native code, so with them the output is byte for byte the same with or without `AW_TRANSFORM(CONTROL_FLOW)`.
+
+## Good usage
+
+### Write AW_VM(NONE) in the same container
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_TRANSFORM(CONTROL_FLOW))
+```
+Virtualized code does not go through this transformation, so the attribute only exists for a file without the VM.
+
+### Add it to every AW_VM(NONE) file
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_TRANSFORM(CONTROL_FLOW))
+```
+In `minimum` and `balanced`, `AW_VM(NONE)` alone leaves the native code unflattened. With the attribute the file gets the flattening whatever preset the job uses.
+
+## Bad usage
+
+### Forgetting AW_VM(NONE)
+
+```luau
+AW_ATTRIBUTES(AW_TRANSFORM(CONTROL_FLOW))
+
+print("hi")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_TRANSFORM só vale com AW_VM(NONE): o código virtualizado não passa por essas transformações
+```
+Fix: `AW_ATTRIBUTES(AW_VM(NONE), AW_TRANSFORM(CONTROL_FLOW))`, or remove the attribute and keep the file in the VM.
+
+### Asking for a form the engine does not have
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_TRANSFORM(EXTRACT(GLOBALS)))
+
+print("hi")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_TRANSFORM(EXTRACT(GLOBALS)) ainda não existe no AWVE: o motor só tem CONTROL_FLOW; o build não a deixa passar em silêncio
+```
+Fix: use `CONTROL_FLOW`. The build fails instead of ignoring the form.
+
+### Writing it in a function
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE))
+
+local function f()
+    AW_ATTRIBUTES(AW_TRANSFORM(CONTROL_FLOW))
+    return 1
+end
+print(f())
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 4: AW_TRANSFORM por função não existe: as transformações do código nativo são uma por build; declare no escopo do arquivo
+```
+Fix: move `AW_TRANSFORM(CONTROL_FLOW)` to the file's container.
+
+### Quoting the form
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_TRANSFORM("CONTROL_FLOW"))
+
+print("hi")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_TRANSFORM("CONTROL_FLOW") não existe: use CONTROL_FLOW, REWRITE_NAMECALLS, EXTRACT(GLOBALS) ou EXTRACT(CONSTANTS)
+```
+Fix: write `CONTROL_FLOW` without quotes, in uppercase.
+
+## Rules
+
+- File only, inside the file's `AW_ATTRIBUTES`.
+- Only with `AW_VM(NONE)` in the same container, in any order.
+- One form, once. `CONTROL_FLOW, CONTROL_FLOW` is an error.
+- Spaces inside a form are ignored: `EXTRACT( CONSTANTS )` is read as `EXTRACT(CONSTANTS)` (and refused like it).
+- Without obfuscation, `AW_ATTRIBUTES` needs a shim: see [Macros](/obfuscator/macros).
+
+## Errors
+
+Every message starts with `linha N: `, the line where the problem is.
+
+| Message | When |
+|---|---|
+| `AW_TRANSFORM só vale com AW_VM(NONE): o código virtualizado não passa por essas transformações` | The container has no `AW_VM(NONE)`. |
+| `AW_TRANSFORM(FORM) ainda não existe no AWVE: o motor só tem CONTROL_FLOW; o build não a deixa passar em silêncio` | `FORM` is `REWRITE_NAMECALLS`, `EXTRACT(GLOBALS)` or `EXTRACT(CONSTANTS)`. |
+| `AW_TRANSFORM(X) não existe: use CONTROL_FLOW, REWRITE_NAMECALLS, EXTRACT(GLOBALS) ou EXTRACT(CONSTANTS)` | `X` is not one of the four names (quoted, lowercase, unknown). |
+| `AW_TRANSFORM(X) repetido: cada forma uma vez (CONTROL_FLOW, REWRITE_NAMECALLS, EXTRACT(GLOBALS) ou EXTRACT(CONSTANTS))` | The same form twice. |
+| `AW_TRANSFORM por função não existe: as transformações do código nativo são uma por build; declare no escopo do arquivo` | Written in a function's container. |
+| `` AW_TRANSFORM exige argumentos entre parênteses (`AW_TRANSFORM(..)`) `` | `AW_TRANSFORM()`. |
+| `` AW_TRANSFORM usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_TRANSFORM(..))`) `` | Written loose, outside the container. |
+
+## See also
+
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [Presets](/obfuscator/getting-started/presets)

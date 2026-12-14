@@ -1,0 +1,26 @@
+---
+title: "curl でファイルを難読化する"
+description: "curl と jq を使い、コマンドラインから .lua ファイルを難読化します。"
+order: 10
+---
+
+`curl` と `jq` が必要です。
+
+```shell
+jq -Rs '{source: ., preset: "strong"}' my_script.lua \
+| curl -s -X POST "https://api.anotherware.net/obf/v1/jobs" \
+    -H "Authorization: Bearer $AW_KEY" \
+    -H "Content-Type: application/json" \
+    --data-binary @- \
+| jq -r '.data.output' > my_script.obf.lua
+```
+
+- `jq -Rs` はファイル全体をテキストとして読み込み、引用符や改行を正しくエスケープした JSON を作ります。
+- `curl` はその JSON を `POST /obf/v1/jobs` に送信します。
+- 2 つ目の `jq` は `output` だけを取り出し、`my_script.obf.lua` に保存します。
+
+<Callout type="warn" title="成功したか確認してください">
+呼び出しが失敗すると、`.data.output` は空（`null`）になります。エラーを確認するには、最後の `jq` を外してレスポンス全体を見てください。
+</Callout>
+
+SHA-256 を照合するには、[Jobs](/obfuscator/api/category/jobs) を参照してください。Windows では、[PowerShell のレシピ](/obfuscator/recipes/powershell)を使ってください。

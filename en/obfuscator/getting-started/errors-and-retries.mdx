@@ -1,0 +1,148 @@
+---
+title: "Errors and retries"
+description: "The error format, which errors are worth retrying and what to do when the connection drops."
+order: 50
+---
+
+## Error format
+
+```json
+{ "error": "readable message", "code": "stable code" }
+```
+
+- Use the HTTP status and the `code` to decide what to do. Do not depend on the text of `error`: it may change.
+- Errors that happen after the charge also carry `job_id`, `status: "failed"` and, when the amount is already back, `refunded: true`.
+
+All codes are in [Error code](/obfuscator/api/enum/error-code). The error body is described in [Error](/obfuscator/api/object/error).
+
+| Status | Code | Charged? | What to do |
+|---|---|---|---|
+| `400` | none or `22023` | No | Fix the request, check the job ID, or obfuscate again (the result lasts 24 hours) |
+| `401` | none or `28000` | No | Send the key, or create or regenerate it |
+| `402` | `AW402` | No | Wait for the quota to renew, add credit or upgrade |
+| `403` | `42501` or `AW403` | No | Create a key with the scope, or use a covered preset or add credit |
+| `404` | none | No | Check the URL (it must start with `https://api.anotherware.net/obf/v1`) |
+| `413` | none | No for the script, refunded for the result | Split the script or use a lighter preset |
+| `422` | none | Refunded | Fix the syntax error on the line shown |
+| `429` | `53400` or `AW429` | No | Wait for the minute to roll over, or for a job to finish |
+| `500` | none | Check the ledger | Retry; if it repeats, contact support |
+| `502`, `503`, `504` | none | Refunded | Retry |
+
+The exceptions are a `503` with `não foi possível fechar o job`, where the charge comes back on its own within 3 minutes, and the connection that drops with no response (below).
+
+## Which errors to retry
+
+| Status | Retry? | How |
+|---|---|---|
+| `429` (`53400`) | Yes | Wait until the next minute. |
+| `429` (`AW429`) | Yes | Wait a few seconds. |
+| `502`, `503`, `504` | Yes | Wait 1 s, then 2 s, then 4 s... and stop after 4 attempts. |
+| `400`, `401`, `402`, `403`, `404`, `413`, `422` | No | The request, key, account or code has to change. |
+
+It is safe because on the errors worth retrying the charge did not happen (`429`) or was refunded (`502`, `503`, `504`). You do not pay twice.
+
+<Tabs>
+<Tab value="JavaScript">
+
+```js
+async function withRetry(fn, attempts = 4) {
+  for (let i = 0; ; i++) {
+    const r = await fn();
+    if (![429, 502, 503, 504].includes(r.status) || i + 1 >= attempts) return r;
+    await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i)); // 1 s, 2 s, 4 s
+  }
+}
+```
+
+</Tab>
+<Tab value="Python">
+
+```py
+import time
+
+def with_retry(fn, attempts=4):
+    for i in range(attempts):
+        status, body = fn()
+        if status not in (429, 502, 503, 504) or i + 1 == attempts:
+            return status, body
+        time.sleep(2 ** i)  # 1 s, 2 s, 4 s
+```
+
+</Tab>
+</Tabs>
+
+For a `429`, wait for the minute to roll over (or about 3 s for `AW429`):
+
+```js
+if (r.status === 429) {
+  const { code } = await r.json();
+  const wait = code === "53400" ? (60 - new Date().getSeconds()) * 1000 : 3000;
+  await new Promise((ok) => setTimeout(ok, wait));
+  // try again
+}
+```
+
+<Callout type="info" title="Note">
+The account accepts only 2 jobs at the same time, so send files one after another, not in parallel.
+</Callout>
+
+If a `504` repeats, use a lighter preset or a smaller script. If a `500` repeats, contact support and give the `job_id`, if there is one.
+
+<Callout type="warn" title="Careful with the closing 503">
+If the response carried a `job_id` and did not carry `refunded`, do not send the `POST` again right away. Wait the 3 minutes and check the job, so you do not pay twice.
+</Callout>
+
+## The connection dropped with no response
+
+Do not repeat the `POST` blindly. You may pay twice.
+
+<Steps>
+<Step>
+
+### Check the ledger
+
+```shell
+curl "https://api.anotherware.net/obf/v1/usage" -H "Authorization: Bearer $AW_KEY"
+```
+
+Look at the first items of `ledger`.
+
+</Step>
+<Step>
+
+### Find the job
+
+If there is a recent `quota` or `debit` with a `job_id`, query it:
+
+```shell
+curl "https://api.anotherware.net/obf/v1/jobs/$JOB_ID" -H "Authorization: Bearer $AW_KEY"
+```
+
+</Step>
+<Step>
+
+### Decide by status
+
+- `completed`: download it with `GET /obf/v1/jobs/ID/result`. You do not pay again.
+- `failed`: the charge came back. You can send it again.
+- `processing` for more than 3 minutes: query again. It becomes `failed` and the charge comes back.
+
+</Step>
+</Steps>
+
+```js
+const H = { Authorization: `Bearer ${process.env.AW_KEY}` };
+const API = "https://api.anotherware.net/obf/v1";
+
+const usage = (await (await fetch(`${API}/usage`, { headers: H })).json()).data;
+const last = usage.ledger.find((m) => (m.kind === "quota" || m.kind === "debit") && m.job_id);
+if (last) {
+  const job = (await (await fetch(`${API}/jobs/${last.job_id}`, { headers: H })).json()).data;
+  if (job.status === "completed") {
+    const res = (await (await fetch(`${API}/jobs/${job.id}/result`, { headers: H })).json()).data;
+    console.log(res.output);
+  }
+}
+```
+
+See [Job status](/obfuscator/api/enum/job-status). Next: [Limits](/obfuscator/getting-started/limits).

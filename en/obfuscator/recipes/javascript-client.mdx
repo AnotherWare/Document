@@ -1,0 +1,108 @@
+---
+title: "JavaScript client"
+description: "A minimal client for Node 18 or newer, to copy and paste."
+order: 80
+---
+
+There is no package to install. Save as `awo.mjs`. It uses only what the language already has. It reads the key from `AW_KEY`, retries on `429`, `502`, `503` and `504`, and throws an error with `status`, `code`, `jobId` and `refunded`.
+
+<Callout type="warn" title="Server only">
+Do not use the key in code that runs on the client (browser, game, executor). See [Security](/obfuscator/getting-started/security).
+</Callout>
+
+```js
+// awo.mjs: minimal client of the obfuscator API
+const API = "https://api.anotherware.net/obf/v1";
+
+export class ApiError extends Error {
+  constructor(status, body) {
+    super(`${status}: ${body?.error ?? "error"}`);
+    this.status = status;
+    this.code = body?.code ?? null;
+    this.jobId = body?.job_id ?? null;
+    this.refunded = body?.refunded ?? false;
+  }
+}
+
+export function createClient(key = process.env.AW_KEY) {
+  async function call(method, path, payload) {
+    const r = await fetch(API + path, {
+      method,
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    });
+    const body = await r.json().catch(() => null);
+    if (!r.ok) throw new ApiError(r.status, body);
+    return body.data;
+  }
+
+  async function withRetry(fn, attempts = 4) {
+    for (let i = 0; ; i++) {
+      try {
+        return await fn();
+      } catch (e) {
+        const retryable = e instanceof ApiError && [429, 502, 503, 504].includes(e.status);
+        if (!retryable || i + 1 >= attempts) throw e;
+        await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i)); // 1 s, 2 s, 4 s
+      }
+    }
+  }
+
+  return {
+    obfuscate: (source, preset = "strong", options = {}) =>
+      withRetry(() => call("POST", "/jobs", { source, preset, ...options })),
+    job: (id) => call("GET", `/jobs/${id}`),
+    result: (id) => call("GET", `/jobs/${id}/result`),
+    usage: () => call("GET", "/usage"),
+  };
+}
+```
+
+Example:
+
+```js
+import { createClient } from "./awo.mjs";
+const aw = createClient();
+
+const { output, charge } = await aw.obfuscate('print("hi")', "strong", { seed: 7 });
+console.log(charge);
+console.log((await aw.usage()).quota.remaining);
+```
+
+<Callout type="warn" title="Careful with retrying the POST">
+The client retries the `POST` on `429`, `502`, `503` and `504`. In those cases the charge did not happen or was refunded. If the connection drops with no response, see [Errors and retries](/obfuscator/getting-started/errors-and-retries).
+</Callout>
+
+Handling each error:
+
+```js
+import { createClient, ApiError } from "./awo.mjs";
+const aw = createClient();
+
+try {
+  const r = await aw.obfuscate(code, "maximum");
+  save(r.output);
+} catch (e) {
+  if (!(e instanceof ApiError)) throw e;
+  switch (e.status) {
+    case 401: console.error("Invalid, revoked or expired key. Create another one on the panel."); break;
+    case 402: console.error("The monthly quota is used up and credit does not cover it. Add credit or wait for the renewal."); break;
+    case 403: console.error(e.code === "AW403"
+                ? "This preset is above your plan. Use a covered preset or add credit."
+                : "The key does not have the obf.write permission."); break;
+    case 413: console.error("Script or result too large. Split the script or use a lighter preset."); break;
+    case 422: console.error("Syntax error in your code:\n" + e.message); break;
+    default:  console.error("Failed after several attempts:", e.message);
+  }
+  if (e.refunded) console.error("(the charge has already been refunded)");
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `status` | The HTTP status. |
+| `code` | The stable `code`, or `null`. |
+| `jobId` | The job, when the error came after the charge. |
+| `refunded` | `true` if the charge has already come back. |
+
+See also the [Python client](/obfuscator/recipes/python-client) and [Errors and retries](/obfuscator/getting-started/errors-and-retries).

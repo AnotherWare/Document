@@ -1,0 +1,70 @@
+---
+title: "API Reference"
+description: "Base URL, authorization header, response envelope and the list of API pages."
+order: 30
+---
+
+Every route of the obfuscator API, with its objects and enums.
+
+## Base URL
+
+```txt
+https://api.anotherware.net/obf/v1
+```
+
+The current version is `v1`. Any other version answers `404` with `versão desconhecida`.
+
+## Authorization
+
+```txt
+Authorization: Bearer awo_...
+```
+
+Send your API key in every request. Send `Content-Type: application/json` on `POST`. See [Authentication](/obfuscator/getting-started/authentication).
+
+## Response envelope
+
+Requests and responses are JSON, in UTF-8. A successful response comes inside `data`:
+
+```json
+{ "data": { "...": "..." } }
+```
+
+An error response has `error` (message) and, when there is one, `code` (stable code):
+
+```json
+{ "error": "missing scope obf.write", "code": "42501" }
+```
+
+- Dates are ISO 8601 with time zone, for example `2026-12-10T18:02:11.482+00:00`.
+- Money is in US dollar cents: `1500` is US$ 15.00.
+
+<Callout type="info" title="Note">
+Decide by the HTTP status and the `code`. Do not depend on the text of `error`: it can change.
+</Callout>
+
+## Categories
+
+<Cards>
+  <Card title="Jobs" href="/obfuscator/api/category/jobs" description="Create a job, get a job, get the result" />
+  <Card title="Usage" href="/obfuscator/api/category/usage" description="Quota, balance, prices and ledger" />
+</Cards>
+
+## Objects
+
+<Cards>
+  <Card title="Job" href="/obfuscator/api/object/job" description="A job and its state" />
+  <Card title="Quota" href="/obfuscator/api/object/quota" description="The monthly quota" />
+  <Card title="LedgerEntry" href="/obfuscator/api/object/ledger-entry" description="One movement of the ledger" />
+  <Card title="Usage" href="/obfuscator/api/object/object-usage" description="The data of GET /usage" />
+  <Card title="Error" href="/obfuscator/api/object/error" description="The shape of an error response" />
+</Cards>
+
+## Enums
+
+<Cards>
+  <Card title="Preset" href="/obfuscator/api/enum/preset" description="The four protection levels" />
+  <Card title="JobStatus" href="/obfuscator/api/enum/job-status" description="The states of a job" />
+  <Card title="ErrorCode" href="/obfuscator/api/enum/error-code" description="Every status and code" />
+  <Card title="Scope" href="/obfuscator/api/enum/scope" description="The two key permissions" />
+</Cards>

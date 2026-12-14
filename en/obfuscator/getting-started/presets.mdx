@@ -1,0 +1,152 @@
+---
+title: "Presets"
+description: "The four protection levels, what each one includes and how to choose."
+order: 40
+---
+
+The preset is the protection level. You choose one in each request, in the `preset` field. See [Preset](/obfuscator/api/enum/preset).
+
+| | `minimum` | `balanced` | `strong` | `maximum` |
+|---|---|---|---|---|
+| Code on a virtual machine of its own | yes | yes | yes | yes |
+| Variable names replaced | yes | yes | yes | yes |
+| Encrypted instructions | yes | yes | yes | yes |
+| Refuses to run if changed, formatted or spied on | yes | yes | yes | yes |
+| Strings encrypted one by one | only inside the encrypted package | yes | yes, in pieces with their own key | yes, highest level |
+| Program flow scrambled | no | no | yes | yes |
+| Global environment hidden | no | no | yes | yes |
+| Four different interpreters in the same script | no | no | no | yes |
+| Quota spent | 1 | 1 | 1 | 2 |
+| Standalone credit price | US$ 0.05 | US$ 0.10 | US$ 0.20 | US$ 0.50 |
+
+What to expect from the result:
+
+- The obfuscated script is much larger than the original, because it carries the virtual machine. The stronger the preset, the larger the result.
+- For ordinary scripts performance stays good. Very heavy loops run slower, as with any virtual machine obfuscation.
+- A run with the same `source`, preset and `seed` gives the same output in every preset. Without `seed`, each run gives a different result. See [Repeatable seed](/obfuscator/recipes/repeatable-seed).
+
+### minimum
+
+The lightest level. Testing and simple scripts, without sensitive text.
+
+- Runs your code on a virtual machine of its own.
+- Replaces local variable names.
+- Encrypts the instructions.
+- The script refuses to run if changed, formatted or spied on.
+- Strings are protected only inside the encrypted package. There is no one-by-one encryption.
+
+Not included: scrambled flow, hidden global environment and four interpreters. Quota: 1. Credit: US$ 0.05 plus the size fee. Covered by every plan with quota.
+
+```shell
+curl -X POST "https://api.anotherware.net/obf/v1/jobs" \
+  -H "Authorization: Bearer $AW_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source": "print(\"test\")", "preset": "minimum"}'
+```
+
+### balanced
+
+Everything in `minimum`, plus strings encrypted one by one. Good for scripts with text you do not want exposed, such as messages, addresses and names. Not included: scrambled flow, hidden global environment and four interpreters.
+
+Quota: 1. Credit: US$ 0.10 plus the size fee. Covered by every plan with quota.
+
+```json
+{
+  "source": "local url = \"https://example.com/api\"\nprint(url)",
+  "preset": "balanced",
+  "seed": 2026
+}
+```
+
+### strong
+
+Everything in `balanced`, plus:
+
+- strings encrypted in pieces, each with its own key;
+- program flow scrambled;
+- global environment hidden.
+
+The recommended preset for scripts you sell or distribute. Quota: 1. Credit: US$ 0.20 plus the size fee. Covered by every plan with quota (it is the strongest preset that Basic, Starter, Pro and Elite cover).
+
+<Tabs>
+<Tab value="curl">
+
+```shell
+curl -X POST "https://api.anotherware.net/obf/v1/jobs" \
+  -H "Authorization: Bearer $AW_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source": "print(\"hi\")", "preset": "strong", "seed": 7}'
+```
+
+</Tab>
+<Tab value="JavaScript">
+
+```js
+const r = await fetch("https://api.anotherware.net/obf/v1/jobs", {
+  method: "POST",
+  headers: { Authorization: `Bearer ${process.env.AW_KEY}`, "Content-Type": "application/json" },
+  body: JSON.stringify({ source: 'print("hi")', preset: "strong", seed: 7 }),
+});
+console.log((await r.json()).data.charge);
+```
+
+</Tab>
+<Tab value="Python">
+
+```py
+import json, os, urllib.request
+req = urllib.request.Request(
+    "https://api.anotherware.net/obf/v1/jobs", method="POST",
+    data=json.dumps({"source": 'print("hi")', "preset": "strong", "seed": 7}).encode(),
+    headers={"Authorization": "Bearer " + os.environ["AW_KEY"], "Content-Type": "application/json"})
+print(json.load(urllib.request.urlopen(req))["data"]["charge"])
+```
+
+</Tab>
+</Tabs>
+
+### maximum
+
+Everything in `strong`, plus four different interpreters in the same script and strings encrypted at the highest level. It takes more work to produce, so it spends 2 quota. Use it for your most valuable code.
+
+Quota: 2. Credit: US$ 0.50 plus the size fee. Covered by the quota of Medium and Top. Basic and the Starter, Pro and Elite bonuses cover only up to `strong`: to use `maximum` on them you need standalone credit.
+
+```json
+{
+  "source": "local function add(a, b)\n  return a + b\nend\nprint(add(2, 3))",
+  "preset": "maximum",
+  "seed": 424242,
+  "minify": false
+}
+```
+
+<Callout type="warn" title="Quota of 2">
+On Medium, with 64 of 65 used, a `maximum` is refused with `402`: it needs 2 and only 1 is left. See [Billing](/obfuscator/getting-started/billing).
+</Callout>
+
+## Choosing a preset
+
+| If your script... | Use |
+|---|---|
+| Is a test or something simple | `minimum` |
+| Has text you do not want exposed (messages, addresses, names) | `balanced` |
+| You sell or distribute | `strong` |
+| Is your most valuable code | `maximum` |
+
+- On Basic, Starter, Pro or Elite, `strong` still comes out of the quota. `maximum` comes out of standalone credit.
+- On the plans that cover it (Medium and Top), `maximum` spends 2 quota.
+- On standalone credit, large scripts pay the size fee. See [Billing](/obfuscator/getting-started/billing).
+- The stronger the preset, the larger the result. If the result goes over 4 MB (current value, in testing), the API answers `413` and refunds the charge. Use a lighter preset or split the script.
+
+Choosing by quota:
+
+```js
+// If the quota covers strong, use strong; otherwise balanced.
+const r = await fetch("https://api.anotherware.net/obf/v1/usage", {
+  headers: { Authorization: `Bearer ${process.env.AW_KEY}` },
+});
+const { quota } = (await r.json()).data;
+const preset = quota.max_preset === "strong" || quota.max_preset === "maximum" ? "strong" : "balanced";
+```
+
+Next: [Errors and retries](/obfuscator/getting-started/errors-and-retries).

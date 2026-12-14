@@ -1,0 +1,228 @@
+---
+title: "AW_REWRITE"
+description: "Computes a bit32 operation with an equivalent mix of arithmetic and other bit operations."
+order: 30
+---
+
+```luau
+number AW_REWRITE(op: bit32 call)
+number AW_REWRITE(op: bit32 call, level: string literal)
+```
+Returns the result of `op`, computed by an equivalent mix of arithmetic and `bit32` operations. Aliases: `LPH_REWRITE`.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: minimum, balanced, strong, maximum (all four accept it, same result).
+
+## Arguments
+
+| Argument | Type | Description |
+|---|---|---|
+| op | `bit32.bxor(a, b)`, `bit32.band(a, b)`, `bit32.bor(a, b)` or `bit32.bnot(a)` | The operation to rewrite. Operands are any expressions, except a bare call as the second operand of `bxor`, `band` or `bor`, and `...` as the last operand. |
+| level | `"fast"`, `"standard"` or `"strong"` | Optional, a string literal. Picks the set of identities used. Default: `"standard"`. |
+
+## Returns
+
+The same number `op` returns, also for operands that are not 32-bit words (negative, decimal, above 2^32): the operands are reduced to words first. In the output the call becomes a function called on the spot with the operands; the call's position in the file picks one identity from the level's set. Without obfuscation the name is `nil`: add the shim from [Macros](/obfuscator/macros).
+
+## Examples
+
+### Inside a checksum loop
+A hash step written with `bit32` that you do not want to read as a plain xor.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function checksum(text)
+    local h = 0
+    for i = 1, #text do
+        h = AW_REWRITE(bit32.bxor(h, (string.byte(text, i))))
+        h = bit32.lrotate(h, 5)
+    end
+    return h
+end
+
+print(checksum("hello"), checksum("hello") == checksum("hello"))
+print(AW_REWRITE(bit32.band(0xF0F0, 0x0FF0)), AW_REWRITE(bit32.bnot(0)))
+```
+```txt output Output (preset strong)
+3597123040	true
+240	4294967295
+```
+
+</Tab>
+</Tabs>
+
+The `string.byte` call is the last operand, so it is wrapped in parentheses (see Bad usage below).
+
+### Choosing a level
+Operands run once each, left to right, at every level, and the result matches plain `bit32`.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local log = {}
+local function f(name, v)
+    log[#log + 1] = name
+    return v
+end
+
+local fast = AW_REWRITE(bit32.bor(f("a", 5), (f("b", 9))), "fast")
+local strong = AW_REWRITE(bit32.bxor(f("c", 5), (f("d", 9))), "strong")
+print(fast, strong, table.concat(log, ","))
+print(AW_REWRITE(bit32.band(-1, 2 ^ 40 + 3), "strong") == bit32.band(-1, 2 ^ 40 + 3))
+```
+```txt output Output (preset strong)
+13	12	a,b,c,d
+true
+```
+
+</Tab>
+</Tabs>
+
+### With AW_ENCNUM as an operand
+The key is encrypted and the xor that uses it is rewritten. A macro inside an operand is expanded on its own.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function mask(x)
+    return AW_REWRITE(bit32.bxor(AW_ENCNUM(0x5A5A5A5A), x), "strong")
+end
+
+local m = mask(0x12345678)
+print(m, mask(m))
+```
+```txt output Output (preset strong)
+1215171618	305419896
+```
+
+</Tab>
+</Tabs>
+
+`AW_ENCNUM(..)` is a call, so it goes first. In last place it would need parentheses, like any call.
+
+## Good usage
+
+### Wrap a call in last place in parentheses
+
+```luau
+h = AW_REWRITE(bit32.bxor(h, (string.byte(text, i))))
+```
+A bare call may return several values. The parentheses keep exactly one, which is what the macro requires.
+
+### Keep a shim for unobfuscated runs
+
+```luau
+if not AW_OBFUSCATED then
+    AW_REWRITE = function(value) return value end
+end
+
+local a, b = 0xF0F0, 0x0FF0
+print(AW_REWRITE(bit32.bxor(a, b), "strong"))
+```
+The shim receives the value `bit32` already computed and ignores the level. The obfuscated build prints the same `65280`.
+
+## Bad usage
+
+### An operation outside the list
+
+```luau
+local x = 3
+print(AW_REWRITE(bit32.lshift(x, 4)))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_REWRITE não reescreve `bit32.lshift` (formas aceitas: `bit32.bxor(a, b)`, `bit32.band(a, b)`, `bit32.bor(a, b)` ou `bit32.bnot(a)` como primeiro argumento e, opcional, "fast", "standard" ou "strong" como segundo)
+```
+Fix: only `bxor`, `band`, `bor` and `bnot` are rewritten. Leave shifts and rotations as plain `bit32` calls.
+
+### A bare call as the last operand
+
+```luau
+local function key() return 0xFF end
+local x = 0x0F
+print(AW_REWRITE(bit32.bxor(x, key())))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 3: AW_REWRITE não aceita chamada ou `...` como último operando (pode valer vários valores: coloque entre parênteses) (formas aceitas: `bit32.bxor(a, b)`, `bit32.band(a, b)`, `bit32.bor(a, b)` ou `bit32.bnot(a)` como primeiro argumento e, opcional, "fast", "standard" ou "strong" como segundo)
+```
+Fix: `AW_REWRITE(bit32.bxor(x, (key())))`.
+
+### A local named bit32
+
+```luau
+local bit32 = bit32
+local a, b = 6, 3
+print(AW_REWRITE(bit32.bxor(a, b)))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 3: AW_REWRITE não pode ser usada: o script declara ou atribui `bit32` (formas aceitas: `bit32.bxor(a, b)`, `bit32.band(a, b)`, `bit32.bor(a, b)` ou `bit32.bnot(a)` como primeiro argumento e, opcional, "fast", "standard" ou "strong" como segundo)
+```
+Fix: remove the `local bit32` (or the assignment) and use the global `bit32`.
+
+### The level in a variable
+
+```luau
+local level = "strong"
+local a, b = 6, 3
+print(AW_REWRITE(bit32.bxor(a, b), level))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 3: AW_REWRITE recebeu um segundo argumento que não é um nível literal, ou argumentos demais (formas aceitas: `bit32.bxor(a, b)`, `bit32.band(a, b)`, `bit32.bor(a, b)` ou `bit32.bnot(a)` como primeiro argumento e, opcional, "fast", "standard" ou "strong" como segundo)
+```
+Fix: write the level as a literal: `AW_REWRITE(bit32.bxor(a, b), "strong")`.
+
+## Rules
+
+- The first argument is a dot call on the global `bit32`: `bxor`, `band` or `bor` with 2 operands, `bnot` with 1. A colon call (`bit32:bxor`), parentheses around the call or another table are build errors.
+- The level, when given, is the string literal `"fast"`, `"standard"` or `"strong"`.
+- The second operand of `bxor`, `band` or `bor` cannot be a bare call, and the last operand cannot be `...`. Wrap it in parentheses. A bare call as the one operand of `bnot` is accepted.
+- Operands are evaluated once each, left to right. A macro inside an operand is expanded.
+- The script must not declare or assign `bit32` anywhere.
+- A call spread over several lines keeps every later line where it was.
+- If the script declares or assigns `AW_REWRITE` anywhere, the name is yours in the whole file. The assignment in a deleted shim block does not count.
+- Not accepted inside an [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc) function.
+
+## Errors
+
+The engine writes `linha N:` (the line in your file) before each message. With `LPH_REWRITE`, the message names `LPH_REWRITE`.
+
+Every message in this first table ends with the same text: ``(formas aceitas: `bit32.bxor(a, b)`, `bit32.band(a, b)`, `bit32.bor(a, b)` ou `bit32.bnot(a)` como primeiro argumento e, opcional, "fast", "standard" ou "strong" como segundo)``.
+
+| Message | When |
+|---|---|
+| `AW_REWRITE exige argumentos entre parênteses` | Called without parentheses (`AW_REWRITE "x"`). |
+| ``AW_REWRITE não pode ser usada: o script declara ou atribui `bit32` `` | The script declares or assigns `bit32`. |
+| ``AW_REWRITE só reescreve uma chamada de `bit32` `` | The first argument is not a call, is missing, or is wrapped in parentheses. |
+| `AW_REWRITE recebeu um nível desconhecido` | The level is a string other than the three levels. |
+| `AW_REWRITE recebeu um segundo argumento que não é um nível literal, ou argumentos demais` | The level is not a string literal, or there are three or more arguments. |
+| ``AW_REWRITE só reescreve `bit32.<op>(..)` `` | The call is not `name.op(..)`, for example `bit32:bxor(a, b)` or `f(x)`. |
+| ``AW_REWRITE só reescreve `bit32.<op>(..)` com parênteses`` | The inner call has no parentheses (`bit32.bxor "x"`). |
+| ``AW_REWRITE não reescreve `bit32.lshift` `` | An operation outside `bxor`, `band`, `bor`, `bnot` (the message names it). |
+| ``AW_REWRITE exige `bit32.bxor` com exatamente 2 operando(s)`` | Wrong operand count, or a table other than `bit32` (`other.bxor(a, b)`). The message names the operation and its count. |
+| ``AW_REWRITE não aceita chamada ou `...` como último operando (pode valer vários valores: coloque entre parênteses)`` | The second operand of `bxor`, `band` or `bor` is a bare call, or the last operand is `...`. |
+
+Without that ending:
+
+| Message | When |
+|---|---|
+| ``AW_REWRITE usado fora de chamada direta (regra: só `AW_REWRITE(bit32.<op>(..))`)`` | The name is read as a value (`print(AW_REWRITE)`) or indexed. |
+| ``AW_ENCFUNC contém a macro AW_REWRITE: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)`` | The call is inside an `AW_ENCFUNC` function. |
+
+## See also
+
+- [AW_ASSUME](/obfuscator/macros/compiler-control/aw-assume)
+- [AW_OPAQUE](/obfuscator/macros/compiler-control/aw-opaque)
+- [AW_ENCNUM](/obfuscator/macros/encrypted-constants/aw-encnum)
+- [Macros](/obfuscator/macros): the shim block.
+- [LPH compatibility](/obfuscator/macros/lph-compatibility)

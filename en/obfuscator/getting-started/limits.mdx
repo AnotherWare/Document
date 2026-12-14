@@ -1,0 +1,34 @@
+---
+title: "Limits"
+description: "Every limit of the API. Each value is the current value, in testing."
+order: 60
+---
+
+<Callout type="warn" title="Values in testing">
+Every value below is the current value, in testing, and may change before launch.
+</Callout>
+
+| Limit | Current value, in testing | When exceeded |
+|---|---|---|
+| Size of the script sent | 512 000 bytes (500 KB) | `413`, nothing charged |
+| Size of the result | 4 096 000 bytes (about 4 MB) | `413`, charge refunded |
+| Time of one obfuscation | 55 seconds | `504`, charge refunded |
+| Jobs in progress per account | 2 | `429` (`AW429`) |
+| Calls per minute, per key | Set on the key: 1 to 600, default 120 | `429` (`53400`) |
+| Active keys per account | 20 | Error when creating the key |
+| A stuck job becomes `failed` | 3 minutes | Charge refunded |
+| Result kept | 24 hours | `400`, `result not available` |
+| Ledger items in `/usage` | 50 | Only the 50 newest |
+| Key name length | 1 to 80 characters | Error when creating the key |
+
+See [Errors and retries](/obfuscator/getting-started/errors-and-retries) for what to do on each status.
+
+Checking the size before sending:
+
+```js
+import { readFile } from "node:fs/promises";
+const bytes = (await readFile("my_script.lua")).length;
+if (bytes > 512000) console.error("Script over 500 KB. Split the script.");
+```
+
+Next: [Security](/obfuscator/getting-started/security).

@@ -1,0 +1,43 @@
+---
+title: "Obfuscate a folder with Node"
+description: "Obfuscate every .lua file in a folder, one at a time. Needs Node 18 or newer."
+order: 30
+---
+
+Save as `obfuscate-folder.mjs`. Usage: `node obfuscate-folder.mjs src dist strong`.
+
+```js
+import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+const [input, output, preset = "strong"] = process.argv.slice(2);
+const API = "https://api.anotherware.net/obf/v1";
+const headers = { Authorization: `Bearer ${process.env.AW_KEY}`, "Content-Type": "application/json" };
+
+await mkdir(output, { recursive: true });
+for (const name of await readdir(input)) {
+  if (!name.endsWith(".lua")) continue;
+  const source = await readFile(join(input, name), "utf8");
+  const r = await fetch(`${API}/jobs`, { method: "POST", headers, body: JSON.stringify({ source, preset }) });
+  const body = await r.json();
+  if (!r.ok) {
+    console.error(`x ${name}: ${r.status} ${body.error}`);
+    if (r.status === 402 || r.status === 403) break; // no quota or credit: no point going on
+    continue;
+  }
+  await writeFile(join(output, name), body.data.output);
+  const c = body.data.charge;
+  console.log(`ok ${name}  (quota: ${c.runs}, credit: US$ ${(c.cents / 100).toFixed(2)})`);
+}
+```
+
+<Callout type="info" title="Note">
+Files are sent one at a time on purpose: each account can have only 2 jobs in progress (current value, in testing).
+</Callout>
+
+What the script does on errors:
+
+- `402` or `403`: stops everything, because the next ones would fail too.
+- Other errors: prints them and goes on to the next file.
+
+See [Errors and retries](/obfuscator/getting-started/errors-and-retries) and the [GitHub Actions recipe](/obfuscator/recipes/github-actions).

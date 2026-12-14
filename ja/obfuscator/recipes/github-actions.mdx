@@ -1,0 +1,38 @@
+---
+title: "GitHub Actions"
+description: "プッシュのたびにスクリプトを自動で難読化します。"
+order: 40
+---
+
+キーを Settings、Secrets and variables、Actions に、`AW_KEY` という名前で保存します。キーには `obf.write` が必要です。
+
+ワークフローは、[Node でフォルダーを難読化する](/obfuscator/recipes/node-folder)の `obfuscate-folder.mjs` スクリプトを使います。これをリポジトリのルートに保存しておいてください。
+
+```txt
+# .github/workflows/obfuscate.yml
+name: Obfuscate scripts
+on:
+  push:
+    branches: [main]
+jobs:
+  obfuscate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node obfuscate-folder.mjs src dist strong
+        env:
+          AW_KEY: ${{ secrets.AW_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obfuscated-scripts
+          path: dist/
+```
+
+<Callout type="warn" title="プッシュのたびにクォータを消費します">
+難読化するファイルごとに、クォータまたはクレジットを消費します。リポジトリにファイルが多い場合は、トリガーを絞ってください（たとえばバージョンタグのみにします）。
+</Callout>
+
+キーの扱い方については、[セキュリティ](/obfuscator/getting-started/security)を参照してください。

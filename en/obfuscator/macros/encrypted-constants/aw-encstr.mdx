@@ -1,0 +1,243 @@
+---
+title: "AW_ENCSTR"
+description: "Returns a string literal that is not written in clear in the output, optionally tied to a runtime key."
+order: 10
+---
+
+```luau
+string AW_ENCSTR(text: string literal)
+string AW_ENCSTR(text: string literal, key: integer | string literal, value: any)
+```
+Returns `text`, stored encrypted in the output. Aliases: `LPH_ENCSTR`, `LPH_STRENC`.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: minimum, balanced, strong, maximum (all four accept both forms, same result).
+
+## Arguments
+
+| Argument | Type | Description |
+|---|---|---|
+| text | string literal | The string to protect. A single literal: no variable, no `..`. |
+| key | integer or string literal | Key form only. The build key: an integer with absolute value below 1e14, or a non-empty string. |
+| value | any expression | Key form only. Evaluated at runtime where the macro stands. The text opens only if it equals `key`. |
+
+## Returns
+
+The string `text`. In the key form, a `value` that is not the key raises the error `invalid` where the string is read: never a wrong string.
+
+## Examples
+
+### A secret string
+You have a URL, password or token that should not be readable in the output.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local endpoint = AW_ENCSTR("https://example.com/v1/ping")
+print(endpoint)
+```
+```txt output Output (preset strong)
+https://example.com/v1/ping
+```
+
+</Tab>
+</Tabs>
+
+### Inside an expression or a function
+The macro is an ordinary string value: call methods on it, concatenate it, use it in any function.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function greet(name)
+    return AW_ENCSTR("Hello, ") .. name .. "!"
+end
+
+print(AW_ENCSTR("my-password-123"):upper())
+print(greet("Ana"))
+```
+```txt output Output (preset strong)
+MY-PASSWORD-123
+Hello, Ana!
+```
+
+</Tab>
+</Tabs>
+
+### Tied to a runtime key
+The string should open only when a value computed at runtime matches a key you chose.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function key()
+    return 3000000000 + 735928559
+end
+
+print(AW_ENCSTR("locked-text", 3735928559, key()))
+print(AW_ENCSTR("hex-key-text", "a1b2c3", "a1" .. "b2c3"))
+```
+```txt output Output (preset strong)
+locked-text
+hex-key-text
+```
+
+</Tab>
+</Tabs>
+
+Neither the texts nor the keys `3735928559` and `a1b2c3` are written in the output.
+
+### With the shim block
+The same file must also run without obfuscation.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+end
+
+local WEBHOOK = AW_ENCSTR("https://example.com/hooks/abc123")
+print(#WEBHOOK, WEBHOOK:sub(1, 8))
+```
+```txt output Output (preset strong)
+32	https://
+```
+
+</Tab>
+</Tabs>
+
+The plain `luau` run of the same file prints the same line. See [Macros](/obfuscator/macros) for the shim block.
+
+## Good usage
+
+### Wrap each secret at the place it is written
+
+```luau
+local endpoint = AW_ENCSTR("https://example.com/v1/ping")
+```
+The macro takes the literal itself, so put the whole secret in one call and store the result in a local.
+
+### Build the runtime key in code
+
+```luau
+local function key()
+    return 3000000000 + 735928559
+end
+print(AW_ENCSTR("locked-text", 3735928559, key()))
+```
+Only the sealed text and your expression reach the output. A key written as a plain literal in the value would sit next to the sealed text.
+
+### Keep the key form out of hot loops
+
+```luau
+local label = AW_ENCSTR("locked-text", 3735928559, key())
+for i = 1, 1000 do
+    use(label)
+end
+```
+The key form opens the value each time the macro is evaluated. Evaluate it once and reuse the local.
+
+## Bad usage
+
+### Building the literal with `..`
+
+```luau
+print(AW_ENCSTR("my-" .. "password"))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ENCSTR exige exatamente um literal de string, ou a forma com chave
+```
+Fix: write one literal, `AW_ENCSTR("my-password")`.
+
+### Passing a variable
+
+```luau
+local secret = "my-password"
+print(AW_ENCSTR(secret))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_ENCSTR exige exatamente um literal de string, ou a forma com chave
+```
+Fix: move the literal into the call: `local secret = AW_ENCSTR("my-password")`.
+
+### Storing the macro in a variable
+
+```luau
+local enc = AW_ENCSTR
+print(enc("my-password"))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ENCSTR usado fora de chamada direta (regra: só `AW_ENCSTR(<literal>)`)
+```
+Fix: call `AW_ENCSTR("...")` directly where the string is needed.
+
+### A runtime value that is not the key
+
+```luau
+local function key()
+    return 12346
+end
+
+print(pcall(function()
+    return AW_ENCSTR("locked-text", 12345, key())
+end))
+```
+```txt output Output
+false	invalid
+```
+The build succeeds; the read raises `invalid`. Fix: make `value` give exactly the key. An integer key compares as its text, so `12345` matches `12345` and `"12345"`, not `12346` or `"12345x"`.
+
+## Rules
+
+- The first argument is one string literal, also in the `AW_ENCSTR "text"` call form.
+- Simple form: needs the string cipher, which all four presets have.
+- Key form: exactly 3 arguments. It needs neither the string cipher nor the VM.
+- An integer key is compared as text with what `tostring` gives at runtime: key `5` matches value `5` and `"5"`.
+- A string key may not start with an opening brace (the `"{..}"` form is not accepted yet).
+- Key form: the script must not declare or assign `bit32`, `string`, `table`, `ipairs`, `assert`, `type`, `tostring`, `tonumber`, `error` or `select`, and must not use the names `awfdec`, `awfK` or `awfnk`.
+- Lines never move, even with a multi-line literal.
+
+## Errors
+
+Every message starts with `linha N: `. With an alias, the message names the alias you wrote.
+
+| Message | When |
+|---|---|
+| `AW_ENCSTR exige exatamente um literal de string, ou a forma com chave` | The single argument is not a string literal. |
+| `AW_ENCSTR exige a cifra de strings ligada: sem ela o literal ficaria em claro no output` | Simple form in a build without the string cipher. |
+| ``AW_ENCSTR usado fora de chamada direta (regra: só `AW_ENCSTR(<literal>)`)`` | The name used as a value, such as `local enc = AW_ENCSTR`. |
+| `AW_ENCSTR com chave exige exatamente 3 argumentos: o literal, a chave de build e a expressão de runtime` | Key form with 2 or more than 3 arguments. |
+| `AW_ENCSTR com chave exige um literal de string como primeiro argumento` | Key form, first argument not a string literal. |
+| `AW_ENCSTR com chave recebeu um literal com escape de string que o AWVE não modela` | Key form, the literal uses an escape the engine does not decode. |
+| `AW_ENCSTR com chave exige a chave de build como literal de string ou número` | The key is a variable or an expression. |
+| ``AW_ENCSTR com chave exige chave numérica inteira com módulo menor que 1e14 (é o que `tostring` devolve em runtime)`` | Decimal key, or absolute value 1e14 or more. |
+| `AW_ENCSTR com chave recebeu uma chave com escape de string que o AWVE não modela` | The string key uses an escape the engine does not decode. |
+| `AW_ENCSTR com chave não aceita chave vazia` | Key `""`. |
+| ``AW_ENCSTR com chave não aceita ainda a chave entre chaves `"{..}"`: o valor que a expressão de runtime deve dar nessa forma não está documentado (docs/MACROS.md §5)`` | A string key that starts with an opening brace. |
+| ``AW_ENCSTR com chave não pode ser usada: o script declara ou atribui `NAME`, que o decodificador lê`` | The script declares or assigns one of the globals listed in Rules; `NAME` is that global. |
+| ``AW_ENCSTR com chave não pode ser usada: o script usa `awfdec`, `awfK` ou `awfnk`, nomes reservados à expansão`` | The script contains one of those names. |
+
+Every key-form message ends with ``(forma aceita: `AW_ENCSTR(<string>, <chave inteira ou string>, <expr de runtime>)`)``.
+
+Runtime: a `value` that is not the key raises `invalid` where the string is read.
+
+## See also
+
+- [Encrypted constants](/obfuscator/macros/encrypted-constants)
+- [AW_ENCBUF](/obfuscator/macros/encrypted-constants/aw-encbuf): the same string as a `buffer`.
+- [AW_ONCESTR](/obfuscator/macros/encrypted-constants/aw-oncestr): a string read only once.
+- [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc): every constant of a function under one key.
+- [Macros](/obfuscator/macros): the shim block.
+- [LPH compatibility](/obfuscator/macros/lph-compatibility)

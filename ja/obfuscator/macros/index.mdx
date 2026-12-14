@@ -1,0 +1,135 @@
+---
+title: "マクロ"
+description: "Luau コード内に書くことで、難読化ツールに特別な処理を依頼するための名前です。"
+order: 50
+---
+
+マクロとは、Luau コード内に書く特別な名前です。難読化ツールがこれを読み取って処理を行い、出力からマクロ自体を取り除きます。保護されたスクリプトにマクロが現れることはありません。
+
+マクロは、`POST /obf/v1/jobs` の `source` フィールドに送信するコードの中に書きます。専用のフィールドはありません。詳しくは [ジョブ](/obfuscator/api/category/jobs) をご覧ください。
+
+現在マクロが使えるのは、唯一提供されているターゲットである Luau ターゲットです。各マクロのページにはターゲットごとのタブがあり、新しいターゲットが公開されるとタブが追加されます。詳しくは [ターゲット](/obfuscator/targets) をご覧ください。
+
+```luau
+local secret = AW_ENCSTR("my-password")
+print(secret)
+```
+
+## 書式
+
+| 書式 | 例 | 意味 |
+|---|---|---|
+| 値 | `AW_LINE` | 値(数値や `true`)に置き換えられます。 |
+| 呼び出し | `AW_ENCSTR("text")` | 引数を受け取り、別のコードに変換されます。 |
+| 属性 | `AW_ATTRIBUTES(AW_VM(NONE))` | ファイルまたは関数の最初の文として書きます。難読化の方法を変更します。 |
+
+## ルール
+
+- 名前は未使用である必要があります。マクロとは、スクリプトで宣言していないグローバル名のことです。`local AW_LINE = 1` や `AW_LINE = 1` と書くと、その名前はユーザーのものになり、マクロとしては働かなくなります。
+- プレフィックス `AW_` と `LPH_` は予約されています。このプレフィックスを持つ未知の名前はビルドエラーになり、黙って `nil` になることはありません。
+- 行番号はずれません。`AW_LINE` やエラーメッセージは、常に元のファイルの行を指します。
+- マクロはドキュメントに記載された形式、通常はリテラルを渡す直接呼び出しで書いてください。変数への代入(`local f = AW_ENCSTR`)はエラーです。
+- ページに別途記載がない限り、マクロは 4 つのプリセットすべてで使えます。詳しくは [プリセット](/obfuscator/getting-started/presets) をご覧ください。
+
+## 難読化せずに実行する
+
+難読化しない状態ではマクロが存在しないため、スクリプトは動作しません。ファイルの先頭に次のブロックを置いてください。
+
+```luau
+if not AW_OBFUSCATED then
+    AW_LINE = 0
+    AW_VERSION = 0
+    AW_ENCSTR = function(s) return s end
+    AW_ENCNUM = function(n) return n end
+    AW_ENCBUF = function(s) return buffer.fromstring(s) end
+    AW_ONCESTR = function(s) return s end
+    AW_VIRTUALIZE = function(f) return f end
+    AW_NO_VIRTUALIZE = function(f) return f end
+    AW_NO_UPVALUES = function(f) return f end
+    AW_ENCFUNC = function(f) return f end
+    AW_ENCRYPT = AW_ENCFUNC
+    AW_ASSUME = function(value) return value end
+    AW_OPAQUE = function(b) return b end
+    AW_REWRITE = function(value) return value end
+    AW_ATTRIBUTES = function() end
+    AW_VM = function() end
+    AW_PRESET = function() end
+    AW_OPTIMIZE = function() end
+    AW_TRANSFORM = function() end
+    AW_INLINE = function() end
+    AW_UNROLL = function() end
+    AW_ERROR_HANDLING = function() end
+end
+
+-- ここからコードを書きます
+```
+
+難読化中は `AW_OBFUSCATED` が `true` になるため、ブロック全体が削除されます。難読化しない場合は `nil` なので、ブロックが各マクロの通常版を作成します。使用するマクロの行だけをコピーしてください。
+
+<Callout type="warn" title="local と elseif は使わない">
+ブロック内の関数はグローバルとして書いてください(`AW_ENCSTR = function ...`)。`local AW_ENCSTR = ...` と書くとその名前がユーザーのものになり、難読化したときにマクロが機能しなくなります。
+
+ブロックが削除されるのは、`if` の条件がちょうど `if AW_OBFUSCATED then` または `if not AW_OBFUSCATED then` で、`elseif` がない場合だけです。詳しくは [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated) をご覧ください。
+</Callout>
+
+## エラー
+
+マクロの使い方に誤りがあると、出力は生成されません。API は `422` を返し、`error` フィールドにエンジンのメッセージが入ります。多くの場合、行番号も含まれます。エンジンのメッセージはポルトガル語です。課金は返金されます(`refunded`)。詳しくは [エラーとリトライ](/obfuscator/getting-started/errors-and-retries) をご覧ください。
+
+```json
+{
+  "error": "linha 3: AW_ENCNUM exige exatamente um literal numérico, ou a forma com chave",
+  "job_id": "8c1e2f4a-6b3d-4e5f-9a7b-1c2d3e4f5a6b",
+  "status": "failed",
+  "refunded": true
+}
+```
+
+どのマクロでも、次の 2 つのメッセージが表示されることがあります。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| `linha 5: duas macros se sobrepõem (a da linha 5 fica dentro da reescrita da linha 4): a de dentro não seria aplicada; separe-as` | あるマクロが、別のマクロが書き換えるテキストの内側にある場合。 |
+| `linha 2: AW_FOO não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | その名前が存在しない場合、または値として使われた場合。 |
+
+## マクロ一覧
+
+`LPH_*` の名前も使用できます。詳しくは [LPH 互換性](/obfuscator/macros/lph-compatibility) をご覧ください。
+
+| マクロ | 用途 | カテゴリ |
+|---|---|---|
+| `AW_OBFUSCATED` | 難読化中は `true` になります。不要な分岐を削除します。 | [コンパイル時の値](/obfuscator/macros/compile-values/aw-obfuscated) |
+| `AW_LINE` | ファイル内でマクロが書かれた行番号です。 | [コンパイル時の値](/obfuscator/macros/compile-values/aw-line) |
+| `AW_VERSION` | エンジンのバージョンを表す数値です。 | [コンパイル時の値](/obfuscator/macros/compile-values/aw-version) |
+| `AW_ENCSTR` | 文字列を隠します。実行時のキーを指定できます。 | [暗号化された定数](/obfuscator/macros/encrypted-constants/aw-encstr) |
+| `AW_ENCNUM` | 数値を隠します。実行時のチェックを指定できます。 | [暗号化された定数](/obfuscator/macros/encrypted-constants/aw-encnum) |
+| `AW_ENCBUF` | 文字列を隠し、`buffer` を返します。 | [暗号化された定数](/obfuscator/macros/encrypted-constants/aw-encbuf) |
+| `AW_ONCESTR` | 一度しか読み取れない文字列です。 | [暗号化された定数](/obfuscator/macros/encrypted-constants/aw-oncestr) |
+| `AW_VIRTUALIZE` | 関数を必ず VM 内で実行します。できない場合はビルドが失敗します。 | [仮想化](/obfuscator/macros/virtualization/aw-virtualize) |
+| `AW_NO_VIRTUALIZE` | 関数を VM の外の通常の Luau のまま残します。 | [仮想化](/obfuscator/macros/virtualization/aw-no-virtualize) |
+| `AW_NO_UPVALUES` | キャプチャされた定数をその値に置き換えます。 | [仮想化](/obfuscator/macros/virtualization/aw-no-upvalues) |
+| `AW_ENCFUNC` | 関数内の文字列と数値をキーで暗号化します。`AW_ENCRYPT` も使えます。 | [暗号化された関数](/obfuscator/macros/encrypted-functions/aw-encfunc) |
+| `AW_ATTRIBUTES` | 属性をまとめるコンテナです。 | [属性](/obfuscator/macros/attributes/aw-attributes) |
+| `AW_VM` | VM なし、通常の VM、強力な VM から選びます(ファイル単位)。 | [属性](/obfuscator/macros/attributes/aw-vm) |
+| `AW_PRESET` | 保護レベルを変更します(ファイル単位)。 | [属性](/obfuscator/macros/attributes/aw-preset) |
+| `AW_OPTIMIZE` | レベル 1 のみ存在します。 | [属性](/obfuscator/macros/attributes/aw-optimize) |
+| `AW_TRANSFORM` | VM を使わずに制御フローをフラット化します。 | [属性](/obfuscator/macros/attributes/aw-transform) |
+| `AW_INLINE` | 小さな関数の呼び出しを関数本体に置き換えます。 | [属性](/obfuscator/macros/attributes/aw-inline) |
+| `AW_UNROLL` | 短い `for` ループを展開します。 | [属性](/obfuscator/macros/attributes/aw-unroll) |
+| `AW_ERROR_HANDLING` | エラーに元の行番号を含めるかどうかを切り替えます(ファイル単位)。 | [属性](/obfuscator/macros/attributes/aw-error-handling) |
+| `AW_ASSUME` | 読み取りを、指定した値に置き換えます。 | [コンパイラ制御](/obfuscator/macros/compiler-control/aw-assume) |
+| `AW_OPAQUE` | 推測しにくい `true` または `false` です。 | [コンパイラ制御](/obfuscator/macros/compiler-control/aw-opaque) |
+| `AW_REWRITE` | `bit32` の演算を等価な形に書き換えます。 | [コンパイラ制御](/obfuscator/macros/compiler-control/aw-rewrite) |
+
+<Callout type="info" title="未対応の機能">
+次の書式はまだ使えません。いずれもビルドエラーになり、黙って無視されることはありません。
+
+- `AW_TRANSFORM` の `EXTRACT(GLOBALS)`、`EXTRACT(CONSTANTS)`、`REWRITE_NAMECALLS`。
+- `AW_OPTIMIZE(0)` と `AW_OPTIMIZE(2)`。存在するのはレベル 1 のみです。
+- `AW_INLINE(false)` と `AW_UNROLL(false)`。
+- 関数単位での `AW_VM(NONE)` と `AW_VM(STRONG)`。単一の関数には `AW_NO_VIRTUALIZE` を使用してください。
+- 関数単位での `AW_PRESET`、`AW_OPTIMIZE`、`AW_TRANSFORM`、`AW_ERROR_HANDLING`。これらはファイル単位です。
+- `AW_ENCSTR` と `AW_ENCBUF` で、開き波括弧から始まるキー。
+- `AW_ENCFUNC` 関数内のマクロと、その中の補間文字列。
+- `AW_` プレフィックスなしで書いた属性、`VM(OPAL)`、`VM(ONYX)`、および [互換性の表](/obfuscator/macros/lph-compatibility) にない `LPH_*` の名前。
+</Callout>

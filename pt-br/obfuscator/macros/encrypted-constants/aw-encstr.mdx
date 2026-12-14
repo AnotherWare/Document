@@ -1,0 +1,243 @@
+---
+title: "AW_ENCSTR"
+description: "Devolve um literal de string que não fica em claro no output, opcionalmente preso a uma chave de runtime."
+order: 10
+---
+
+```luau
+string AW_ENCSTR(text: string literal)
+string AW_ENCSTR(text: string literal, key: integer | string literal, value: any)
+```
+Devolve `text`, guardado cifrado no output. Aliases: `LPH_ENCSTR`, `LPH_STRENC`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (os quatro aceitam as duas formas, mesmo resultado).
+
+## Argumentos
+
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| text | literal de string | A string a proteger. Um único literal: sem variável, sem `..`. |
+| key | inteiro ou literal de string | Só na forma com chave. A chave de build: inteiro com módulo menor que 1e14, ou string não vazia. |
+| value | qualquer expressão | Só na forma com chave. Avaliada em runtime onde a macro está. O texto só abre se ela for igual a `key`. |
+
+## Retorno
+
+A string `text`. Na forma com chave, um `value` diferente da chave levanta o erro `invalid` onde a string é lida: nunca uma string errada.
+
+## Exemplos
+
+### Uma string secreta
+Você tem uma URL, senha ou token que não deve ficar legível no output.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local endpoint = AW_ENCSTR("https://example.com/v1/ping")
+print(endpoint)
+```
+```txt output Saída (preset strong)
+https://example.com/v1/ping
+```
+
+</Tab>
+</Tabs>
+
+### Dentro de uma expressão ou função
+A macro é um valor de string comum: chame métodos nela, concatene, use em qualquer função.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function greet(name)
+    return AW_ENCSTR("Hello, ") .. name .. "!"
+end
+
+print(AW_ENCSTR("my-password-123"):upper())
+print(greet("Ana"))
+```
+```txt output Saída (preset strong)
+MY-PASSWORD-123
+Hello, Ana!
+```
+
+</Tab>
+</Tabs>
+
+### Presa a uma chave de runtime
+A string só deve abrir quando um valor calculado em runtime bater com uma chave que você escolheu.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function key()
+    return 3000000000 + 735928559
+end
+
+print(AW_ENCSTR("locked-text", 3735928559, key()))
+print(AW_ENCSTR("hex-key-text", "a1b2c3", "a1" .. "b2c3"))
+```
+```txt output Saída (preset strong)
+locked-text
+hex-key-text
+```
+
+</Tab>
+</Tabs>
+
+Nem os textos nem as chaves `3735928559` e `a1b2c3` ficam escritos no output.
+
+### Com o bloco de shim
+O mesmo arquivo também precisa rodar sem ofuscar.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+end
+
+local WEBHOOK = AW_ENCSTR("https://example.com/hooks/abc123")
+print(#WEBHOOK, WEBHOOK:sub(1, 8))
+```
+```txt output Saída (preset strong)
+32	https://
+```
+
+</Tab>
+</Tabs>
+
+O mesmo arquivo rodado direto no `luau` imprime a mesma linha. Veja o bloco de shim em [Macros](/obfuscator/macros).
+
+## Bom uso
+
+### Envolva cada segredo onde ele é escrito
+
+```luau
+local endpoint = AW_ENCSTR("https://example.com/v1/ping")
+```
+A macro recebe o próprio literal, então coloque o segredo inteiro numa chamada e guarde o resultado num local.
+
+### Monte a chave de runtime em código
+
+```luau
+local function key()
+    return 3000000000 + 735928559
+end
+print(AW_ENCSTR("locked-text", 3735928559, key()))
+```
+Só o texto selado e a sua expressão chegam ao output. Uma chave escrita como literal simples no valor ficaria ao lado do texto selado.
+
+### Deixe a forma com chave fora de laços quentes
+
+```luau
+local label = AW_ENCSTR("locked-text", 3735928559, key())
+for i = 1, 1000 do
+    use(label)
+end
+```
+A forma com chave abre o valor toda vez que a macro é avaliada. Avalie uma vez e reutilize o local.
+
+## Mau uso
+
+### Montar o literal com `..`
+
+```luau
+print(AW_ENCSTR("my-" .. "password"))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_ENCSTR exige exatamente um literal de string, ou a forma com chave
+```
+Correção: escreva um literal só, `AW_ENCSTR("my-password")`.
+
+### Passar uma variável
+
+```luau
+local secret = "my-password"
+print(AW_ENCSTR(secret))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 2: AW_ENCSTR exige exatamente um literal de string, ou a forma com chave
+```
+Correção: leve o literal para a chamada: `local secret = AW_ENCSTR("my-password")`.
+
+### Guardar a macro numa variável
+
+```luau
+local enc = AW_ENCSTR
+print(enc("my-password"))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_ENCSTR usado fora de chamada direta (regra: só `AW_ENCSTR(<literal>)`)
+```
+Correção: chame `AW_ENCSTR("...")` direto onde a string é usada.
+
+### Um valor de runtime que não é a chave
+
+```luau
+local function key()
+    return 12346
+end
+
+print(pcall(function()
+    return AW_ENCSTR("locked-text", 12345, key())
+end))
+```
+```txt output Saída
+false	invalid
+```
+O build passa; a leitura levanta `invalid`. Correção: faça `value` dar exatamente a chave. Uma chave inteira é comparada como texto, então `12345` bate com `12345` e `"12345"`, não com `12346` nem `"12345x"`.
+
+## Regras
+
+- O primeiro argumento é um único literal de string, também na forma de chamada `AW_ENCSTR "text"`.
+- Forma simples: precisa da cifra de strings, que os quatro presets têm.
+- Forma com chave: exatamente 3 argumentos. Não precisa da cifra de strings nem da VM.
+- Uma chave inteira é comparada como texto com o que `tostring` devolve em runtime: a chave `5` bate com o valor `5` e com `"5"`.
+- Uma chave string não pode começar com abre-chaves (a forma `"{..}"` ainda não é aceita).
+- Forma com chave: o script não pode declarar nem atribuir `bit32`, `string`, `table`, `ipairs`, `assert`, `type`, `tostring`, `tonumber`, `error` ou `select`, nem usar os nomes `awfdec`, `awfK` ou `awfnk`.
+- As linhas nunca mudam, mesmo com um literal de várias linhas.
+
+## Erros
+
+Toda mensagem começa com `linha N: `. Com um alias, a mensagem traz o alias que você escreveu.
+
+| Mensagem | Quando |
+|---|---|
+| `AW_ENCSTR exige exatamente um literal de string, ou a forma com chave` | O argumento único não é um literal de string. |
+| `AW_ENCSTR exige a cifra de strings ligada: sem ela o literal ficaria em claro no output` | Forma simples num build sem a cifra de strings. |
+| ``AW_ENCSTR usado fora de chamada direta (regra: só `AW_ENCSTR(<literal>)`)`` | O nome usado como valor, como `local enc = AW_ENCSTR`. |
+| `AW_ENCSTR com chave exige exatamente 3 argumentos: o literal, a chave de build e a expressão de runtime` | Forma com chave com 2 ou mais de 3 argumentos. |
+| `AW_ENCSTR com chave exige um literal de string como primeiro argumento` | Forma com chave, primeiro argumento não é literal de string. |
+| `AW_ENCSTR com chave recebeu um literal com escape de string que o AWVE não modela` | Forma com chave, o literal usa um escape que o engine não decodifica. |
+| `AW_ENCSTR com chave exige a chave de build como literal de string ou número` | A chave é uma variável ou expressão. |
+| ``AW_ENCSTR com chave exige chave numérica inteira com módulo menor que 1e14 (é o que `tostring` devolve em runtime)`` | Chave decimal, ou com módulo 1e14 ou maior. |
+| `AW_ENCSTR com chave recebeu uma chave com escape de string que o AWVE não modela` | A chave string usa um escape que o engine não decodifica. |
+| `AW_ENCSTR com chave não aceita chave vazia` | Chave `""`. |
+| ``AW_ENCSTR com chave não aceita ainda a chave entre chaves `"{..}"`: o valor que a expressão de runtime deve dar nessa forma não está documentado (docs/MACROS.md §5)`` | Uma chave string que começa com abre-chaves. |
+| ``AW_ENCSTR com chave não pode ser usada: o script declara ou atribui `NAME`, que o decodificador lê`` | O script declara ou atribui uma das globais listadas em Regras; `NAME` é essa global. |
+| ``AW_ENCSTR com chave não pode ser usada: o script usa `awfdec`, `awfK` ou `awfnk`, nomes reservados à expansão`` | O script contém um desses nomes. |
+
+Toda mensagem da forma com chave termina com ``(forma aceita: `AW_ENCSTR(<string>, <chave inteira ou string>, <expr de runtime>)`)``.
+
+Runtime: um `value` diferente da chave levanta `invalid` onde a string é lida.
+
+## Veja também
+
+- [Constantes cifradas](/obfuscator/macros/encrypted-constants)
+- [AW_ENCBUF](/obfuscator/macros/encrypted-constants/aw-encbuf): a mesma string como `buffer`.
+- [AW_ONCESTR](/obfuscator/macros/encrypted-constants/aw-oncestr): uma string lida uma vez só.
+- [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc): todas as constantes de uma função sob uma chave.
+- [Macros](/obfuscator/macros): o bloco de shim.
+- [Compatibilidade LPH](/obfuscator/macros/lph-compatibility)

@@ -1,0 +1,195 @@
+---
+title: "AW_ENCBUF"
+description: "Devolve um buffer Luau com os bytes de um literal de string que não fica em claro no output."
+order: 30
+---
+
+```luau
+buffer AW_ENCBUF(text: string literal)
+buffer AW_ENCBUF(text: string literal, key: integer | string literal, value: any)
+```
+Devolve um `buffer` com os bytes de `text`, guardado cifrado no output. Aliases: `LPH_ENCBUF`, `LPH_BUFENC`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (os quatro aceitam as duas formas, mesmo resultado).
+
+## Argumentos
+
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| text | literal de string | Os bytes do buffer. Um único literal: sem variável, tabela ou número. |
+| key | inteiro ou literal de string | Só na forma com chave. Mesmas regras de [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr). |
+| value | qualquer expressão | Só na forma com chave. Avaliada em runtime; os bytes só abrem se ela for igual a `key`. |
+
+## Retorno
+
+Um `buffer` novo com os bytes de `text`, o mesmo que `buffer.fromstring(text)`. Na forma com chave, um `value` diferente da chave levanta o erro `invalid` onde o buffer é lido.
+
+## Exemplos
+
+### Bytes secretos como buffer
+Você trabalha com `buffer` e quer esconder os bytes iniciais.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local b = AW_ENCBUF("secret-buf")
+print(buffer.tostring(b), buffer.len(b))
+```
+```txt output Saída (preset strong)
+secret-buf	10
+```
+
+</Tab>
+</Tabs>
+
+### Lendo bytes numa função
+Uma tabela de chave ou dados de consulta lidos byte a byte.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function checksum(b)
+    local sum = 0
+    for i = 0, buffer.len(b) - 1 do
+        sum = (sum + buffer.readu8(b, i)) % 256
+    end
+    return sum
+end
+
+local table_key = AW_ENCBUF("K3Y-T4BL3")
+print(checksum(table_key), buffer.readu8(table_key, 0))
+```
+```txt output Saída (preset strong)
+77	75
+```
+
+</Tab>
+</Tabs>
+
+### Preso a uma chave de runtime
+Os bytes só devem abrir quando um valor calculado em runtime bater com a sua chave.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function key()
+    return 3000000000 + 735928559
+end
+
+local b = AW_ENCBUF("buf-secret", 3735928559, key())
+print(buffer.tostring(b))
+```
+```txt output Saída (preset strong)
+buf-secret
+```
+
+</Tab>
+</Tabs>
+
+## Bom uso
+
+### Deixe a global `buffer` intacta
+
+```luau
+local b = AW_ENCBUF("secret-buf")
+print(buffer.len(b))
+```
+A macro vira uma chamada à biblioteca `buffer`, então use a global como ela é.
+
+### Avalie a forma com chave uma vez
+
+```luau
+local b = AW_ENCBUF("buf-secret", 3735928559, key())
+```
+A forma com chave abre os bytes toda vez que a macro é avaliada. Guarde o buffer num local e reutilize.
+
+## Mau uso
+
+### Um local chamado `buffer`
+
+```luau
+local buffer = buffer
+local b = AW_ENCBUF("secret-buf")
+print(buffer.len(b))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 2: AW_ENCBUF exige a biblioteca `buffer` livre: o script declara ou atribui `buffer`
+```
+Correção: tire o local, ou dê outro nome a ele.
+
+### Uma tabela de bytes
+
+```luau
+local b = AW_ENCBUF({ 1, 2, 3 })
+print(buffer.len(b))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_ENCBUF exige exatamente um literal de string (`AW_ENCBUF("x")` ou `AW_ENCBUF "x"`)
+```
+Correção: escreva os bytes como um único literal de string.
+
+### Guardar a macro numa variável
+
+```luau
+local make = AW_ENCBUF
+print(buffer.len(make("secret-buf")))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_ENCBUF não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)
+```
+Correção: chame `AW_ENCBUF("...")` direto.
+
+### Um valor de runtime que não é a chave
+
+```luau
+print(pcall(function()
+    return buffer.tostring(AW_ENCBUF("buf-secret", "k", "K"))
+end))
+```
+```txt output Saída
+false	invalid
+```
+O build passa; a leitura levanta `invalid`. Chaves string são comparadas exatamente, maiúsculas inclusive. Correção: faça `value` dar exatamente a chave.
+
+## Regras
+
+- Só Luau: usa a biblioteca `buffer`. O script não pode declarar nem atribuir `buffer`.
+- O primeiro argumento é um único literal de string, também na forma de chamada `AW_ENCBUF "text"`.
+- Forma simples: precisa da cifra de strings, que os quatro presets têm.
+- Forma com chave: exatamente 3 argumentos, com as regras de chave e os nomes reservados de [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr). Não precisa da cifra de strings nem da VM.
+- Cada avaliação devolve um buffer novo.
+
+## Erros
+
+Toda mensagem começa com `linha N: `. Com um alias, a mensagem traz o alias que você escreveu.
+
+| Mensagem | Quando |
+|---|---|
+| ``AW_ENCBUF exige exatamente um literal de string (`AW_ENCBUF("x")` ou `AW_ENCBUF "x"`)`` | O argumento único não é um literal de string. |
+| `AW_ENCBUF exige a cifra de strings ligada: sem ela o literal ficaria em claro no output` | Forma simples num build sem a cifra de strings. |
+| `` AW_ENCBUF exige a biblioteca `buffer` livre: o script declara ou atribui `buffer` `` | Forma simples; o script tem `local buffer` ou `buffer = ...`. |
+| `AW_ENCBUF não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | O nome usado como valor, como `local make = AW_ENCBUF`. |
+| `AW_ENCBUF com chave exige exatamente 3 argumentos: o literal, a chave de build e a expressão de runtime` | Forma com chave com 2 ou mais de 3 argumentos. |
+| `` AW_ENCBUF com chave exige a biblioteca `buffer` livre: o script declara ou atribui `buffer` `` | Forma com chave; o script declara ou atribui `buffer`. |
+
+As outras mensagens da forma com chave são as de [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr), com `AW_ENCBUF` no lugar de `AW_ENCSTR`. Toda mensagem da forma com chave termina com ``(forma aceita: `AW_ENCBUF(<string>, <chave inteira ou string>, <expr de runtime>)`)``.
+
+Runtime: um `value` diferente da chave levanta `invalid` onde o buffer é lido.
+
+## Veja também
+
+- [Constantes cifradas](/obfuscator/macros/encrypted-constants)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [Alvo Luau](/obfuscator/targets/luau)
+- [Compatibilidade LPH](/obfuscator/macros/lph-compatibility)

@@ -1,0 +1,26 @@
+---
+title: "Obfuscate a file with curl"
+description: "Obfuscate a .lua file from the command line, with curl and jq."
+order: 10
+---
+
+Needs `curl` and `jq`.
+
+```shell
+jq -Rs '{source: ., preset: "strong"}' my_script.lua \
+| curl -s -X POST "https://api.anotherware.net/obf/v1/jobs" \
+    -H "Authorization: Bearer $AW_KEY" \
+    -H "Content-Type: application/json" \
+    --data-binary @- \
+| jq -r '.data.output' > my_script.obf.lua
+```
+
+- `jq -Rs` reads the whole file as text and builds JSON with correct quotes and line breaks.
+- `curl` sends the JSON to `POST /obf/v1/jobs`.
+- The second `jq` takes only `output` and saves it to `my_script.obf.lua`.
+
+<Callout type="warn" title="Check that it worked">
+If the call fails, `.data.output` comes back empty (`null`). To see the error, drop the last `jq` and read the whole response.
+</Callout>
+
+To compare the SHA-256, see [Jobs](/obfuscator/api/category/jobs). On Windows, use the [PowerShell recipe](/obfuscator/recipes/powershell).

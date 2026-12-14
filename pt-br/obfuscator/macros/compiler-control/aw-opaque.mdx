@@ -1,0 +1,217 @@
+---
+title: "AW_OPAQUE"
+description: "Um true ou false que o resultado calcula durante a execução, e quem lê o código não vê o valor."
+order: 20
+---
+
+```luau
+boolean AW_OPAQUE(value: true | false)
+```
+Devolve `value`, calculado durante a execução por uma expressão que não o mostra. Apelidos: `LPH_OPAQUE`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (os quatro aceitam, com o mesmo resultado).
+
+## Argumentos
+
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| value | literal `true` ou `false` | O valor que a chamada sempre devolve. |
+
+## Retorno
+
+`value`. No resultado, a chamada vira um teste aritmético sobre o tamanho de pequenas tabelas montadas na hora, e o teste sempre dá `value`. A expressão é escolhida pela posição da chamada no arquivo, então chamadas em lugares diferentes ficam diferentes. Sem ofuscar, o nome vale `nil`: adicione o atalho de [Macros](/obfuscator/macros).
+
+## Exemplos
+
+### Esconder qual ramo roda
+Uma condição que é sempre a mesma, mas quem lê o resultado não sabe para que lado ela vai.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function checkLicense(key)
+    if AW_OPAQUE(true) then
+        return #key == 8
+    else
+        return false -- never runs, but a reader cannot tell from the code
+    end
+end
+
+if AW_OPAQUE(false) then
+    print("never printed")
+end
+
+print(checkLicense("ABCD1234"), checkLicense("x"))
+```
+```txt output Saída (preset strong)
+true	false
+```
+
+</Tab>
+</Tabs>
+
+### Em laço e dentro de expressões
+A macro vale em qualquer posição de expressão: `while`, `and`/`or`, `not`.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local n = 0
+while AW_OPAQUE(true) do
+    n = n + 1
+    if n == 3 then break end
+end
+
+local function pick(x)
+    return AW_OPAQUE(true) and x or "fallback"
+end
+
+print(n, pick("value"), not AW_OPAQUE(false))
+```
+```txt output Saída (preset strong)
+3	value	true
+```
+
+</Tab>
+</Tabs>
+
+### Com AW_ENCSTR nos dois ramos
+As strings são cifradas e a condição não mostra qual delas é impressa.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if AW_OPAQUE(true) then
+    print(AW_ENCSTR("real branch"))
+else
+    print(AW_ENCSTR("decoy branch"))
+end
+```
+```txt output Saída (preset strong)
+real branch
+```
+
+</Tab>
+</Tabs>
+
+## Bom uso
+
+### Proteja código de isca
+
+```luau
+if AW_OPAQUE(false) then
+    print("never printed")
+end
+```
+O ramo morto fica no resultado e parece alcançável. Com um `if false then` simples, ficaria óbvio que ele nunca roda.
+
+### Mantenha um atalho para rodar sem ofuscar
+
+```luau
+if not AW_OBFUSCATED then
+    AW_OPAQUE = function(value) return value end
+end
+
+if AW_OPAQUE(true) then
+    print("same result with or without obfuscation")
+end
+```
+O atalho devolve o literal, então o script roda do mesmo jeito antes de ofuscar. O bloco de atalhos é apagado no build.
+
+## Mau uso
+
+### Uma variável como argumento
+
+```luau
+local enabled = true
+
+if AW_OPAQUE(enabled) then
+    print("on")
+end
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 3: AW_OPAQUE exige exatamente um argumento literal `true` ou `false` (regra: `AW_OPAQUE(true)` ou `AW_OPAQUE(false)`)
+```
+Correção: o valor precisa ser conhecido quando você escreve o código. Para um valor que só existe durante a execução, escreva `if enabled then`.
+
+### A chamada sozinha em uma linha
+
+```luau
+print("start")
+AW_OPAQUE(true)
+print("end")
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 2: AW_OPAQUE usado como instrução (regra: só como expressão, `if AW_OPAQUE(true) then`)
+```
+Correção: use como condição ou valor, ou apague a linha.
+
+### Uma chamada de método no resultado
+
+```luau
+print(AW_OPAQUE(true):upper())
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_OPAQUE(..) devolve um booleano e não aceita sufixo depois da chamada (regra: só `AW_OPAQUE(true)` ou `AW_OPAQUE(false)`)
+```
+Correção: converta antes: `tostring(AW_OPAQUE(true)):upper()`.
+
+### Dentro de uma função de AW_ENCFUNC
+
+```luau
+local f = AW_ENCFUNC(function()
+    if AW_OPAQUE(true) then
+        return "inside"
+    end
+    return "never"
+end, "build-key", "build-key")
+
+print(f())
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_ENCFUNC contém a macro AW_OPAQUE: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)
+```
+Correção: deixe o `AW_OPAQUE` fora da função cifrada.
+
+## Regras
+
+- Exatamente um argumento, o literal puro `true` ou `false`. Uma variável, `(true)` entre parênteses, um número, uma string, uma tabela ou dois argumentos são erro de build.
+- Só como expressão. A chamada sozinha em uma linha é erro de build.
+- Nada pode vir depois da chamada: `AW_OPAQUE(true).x` e `AW_OPAQUE(true):m()` são erro de build.
+- A expressão gerada não lê nenhuma global e não pode dar erro.
+- É uma expressão, não uma constante: cada avaliação monta as tabelas e calcula de novo.
+- Uma chamada espalhada em várias linhas deixa cada linha seguinte onde estava.
+- Se o script declara ou atribui `AW_OPAQUE` em qualquer lugar, o nome é seu no arquivo inteiro. A atribuição dentro de um bloco de atalhos apagado não conta.
+- Não é aceita dentro de uma função de [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc).
+
+## Erros
+
+O motor escreve `linha N:` (a linha no seu arquivo) antes de cada mensagem. Com `LPH_OPAQUE`, a mensagem cita `LPH_OPAQUE`.
+
+| Mensagem | Quando |
+|---|---|
+| ``AW_OPAQUE exige exatamente um argumento literal `true` ou `false` (regra: `AW_OPAQUE(true)` ou `AW_OPAQUE(false)`)`` | O argumento não é exatamente um `true` ou `false` puro, ou a chamada não tem parênteses (`AW_OPAQUE "true"`, `AW_OPAQUE{}`). |
+| ``AW_OPAQUE usado como instrução (regra: só como expressão, `if AW_OPAQUE(true) then`)`` | A chamada está sozinha como instrução. |
+| ``AW_OPAQUE(..) devolve um booleano e não aceita sufixo depois da chamada (regra: só `AW_OPAQUE(true)` ou `AW_OPAQUE(false)`)`` | Uma chamada ou chamada de método vem depois da chamada (`AW_OPAQUE(true):x()`, `AW_OPAQUE(true)()`). |
+| ``AW_OPAQUE usado fora de chamada direta (regra: só `AW_OPAQUE(true)` ou `AW_OPAQUE(false)`)`` | O nome é lido como valor (`local f = AW_OPAQUE`) ou indexado (`AW_OPAQUE(true).x`, `AW_OPAQUE:x()`). |
+| ``AW_ENCFUNC contém a macro AW_OPAQUE: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)`` | A chamada está dentro de uma função de `AW_ENCFUNC`. |
+
+## Veja também
+
+- [AW_ASSUME](/obfuscator/macros/compiler-control/aw-assume)
+- [AW_REWRITE](/obfuscator/macros/compiler-control/aw-rewrite)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [Macros](/obfuscator/macros): o bloco de atalhos.
+- [Compatibilidade LPH](/obfuscator/macros/lph-compatibility)

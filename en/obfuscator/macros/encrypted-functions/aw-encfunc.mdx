@@ -1,0 +1,314 @@
+---
+title: "AW_ENCFUNC"
+description: "Encrypts every string and number of a function under a build key; the function works only if a runtime key matches."
+order: 10
+---
+
+```luau
+function AW_ENCFUNC(f: function literal, key: string literal | integer literal, rtKey: any)
+```
+Returns `f` with all its strings and numbers sealed under `key`; it runs only if `rtKey` equals `key`. Aliases: `AW_ENCRYPT`, `LPH_ENCFUNC`, `LPH_FUNCENC`.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: minimum, balanced, strong, maximum (all accept the macro and give the same output).
+
+## Arguments
+| Argument | Type | Description |
+|---|---|---|
+| f | function literal | `function(..) .. end` written in place, not a variable and not in parentheses. Must contain at least one string or number. Inner functions are included. |
+| key | string literal or integer literal | Build key. A non-empty string, or an integer (negative allowed) with absolute value below 1e14. Not stored in the output. |
+| rtKey | any expression | Evaluated when the function is created. Must be the same string as `key`, or a number whose `tostring` is that string (key `5` and rtKey `"5"` match). |
+
+## Returns
+A function that behaves like `f` when `rtKey` matches. Otherwise a function that raises the error `invalid` when called; the body of `f` never runs.
+
+## Examples
+
+### Unlock a function with a key computed at run time
+The usual case: the key value comes from your own code when the script runs, never from a literal.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+-- The runtime key is computed when the script runs; it is never written as a literal.
+local function licenseKey()
+    return string.rep("ab", 3) .. tostring(40 + 2)
+end
+
+local price = AW_ENCFUNC(function(qty)
+    return "total: " .. (qty * 7 + 1.5)
+end, "ababab42", licenseKey())
+
+print(price(2))
+print(price(3))
+```
+```txt output Output (preset strong)
+total: 15.5
+total: 22.5
+```
+
+</Tab>
+</Tabs>
+
+### Wrong or missing key
+What happens when `rtKey` does not match: creation succeeds, the call raises `invalid`.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local secret = AW_ENCFUNC(function()
+    return "never shown"
+end, "right", "wrong")
+
+print(pcall(secret))
+
+-- nil (or any value that is not a string or number) also counts as a wrong key
+local nokey = AW_ENCRYPT(function()
+    return "never shown"
+end, "right", nil)
+
+print(pcall(nokey))
+```
+```txt output Output (preset strong)
+false	invalid
+false	invalid
+```
+
+</Tab>
+</Tabs>
+
+### Inside a table, with an integer key and varargs
+The macro is an expression, so it can sit in a table field; upvalues and `...` work as usual.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+-- Integer key: the runtime value may be the number or its text.
+local base = 100
+
+local api = {
+    greet = AW_ENCFUNC(function(name, ...)
+        local extra = select("#", ...)
+        return "hello, " .. name .. " (" .. (base + extra) .. ")"
+    end, 73519, tonumber("73" .. "519")),
+}
+
+print(api.greet("ana"))
+print(api.greet("bob", 1, 2))
+```
+```txt output Output (preset strong)
+hello, ana (100)
+hello, bob (102)
+```
+
+</Tab>
+</Tabs>
+
+<Callout type="info" title="Note">
+The preset does not change the result: these examples print the same output with `minimum`, `balanced`, `strong` and `maximum`. See [Presets](/obfuscator/getting-started/presets).
+</Callout>
+
+## Good usage
+
+### Use a long random key, produced at run time
+```luau
+-- Long random build key; the runtime value comes from your own check, not from a literal.
+local function fetchKey()
+    local parts = { "q7Rk2v9L", "m4Xw8Zp1" }
+    return table.concat(parts)
+end
+
+local unlock = AW_ENCFUNC(function()
+    return "premium features on"
+end, "q7Rk2v9Lm4Xw8Zp1", fetchKey())
+
+print(unlock())
+```
+The `rtKey` expression stays in the output, so a literal key there gives it away. A short key can be guessed offline by whoever has the file.
+
+### Handle a wrong key with pcall
+```luau
+local unlock = AW_ENCFUNC(function()
+    return "premium features on"
+end, "q7Rk2v9Lm4Xw8Zp1", "not-the-key")
+
+-- A wrong key raises "invalid" when the function is called: handle it.
+local ok, result = pcall(unlock)
+if ok then
+    print(result)
+else
+    print("locked: " .. result)
+end
+```
+A wrong key does not fail at creation; it raises `invalid` on the first call. Here the script prints `locked: invalid` instead of stopping.
+
+### Keep the file runnable without obfuscation
+```luau
+-- Lets the same file run without obfuscation (the block is removed when obfuscated).
+if not AW_OBFUSCATED then
+    AW_ENCFUNC = function(f) return f end
+end
+
+local f = AW_ENCFUNC(function()
+    return "works in both"
+end, "q7Rk2v9Lm4Xw8Zp1", string.reverse("1pZ8wX4mL9v2kR7q"))
+
+print(f())
+```
+Plain Luau runs the stub; the obfuscated build removes the block and encrypts the function. Write the stub as a global, not `local`. See [Macros](/obfuscator/macros).
+
+## Bad usage
+
+### Build key in a variable
+```luau
+local KEY = "ababab42"
+
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, KEY, KEY)
+
+print(f())
+```
+The build is refused:
+```txt
+BUILD ERROR
+awve: linha 3: AW_ENCFUNC exige a chave de build como literal de string ou número (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)
+```
+Fix: write the key as a literal and compute only `rtKey`.
+```luau
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "ababab42", string.rep("ab", 3) .. "42")
+
+print(f())
+```
+
+### Another macro inside the function
+```luau
+local f = AW_ENCFUNC(function()
+    return AW_ENCSTR("secret")
+end, "k-91x", string.lower("K-91X"))
+
+print(f())
+```
+The build is refused:
+```txt
+BUILD ERROR
+awve: linha 1: AW_ENCFUNC contém a macro AW_ENCSTR: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)
+```
+Fix: remove the inner macro. The strings of the function are already encrypted.
+```luau
+-- The strings of the function are already encrypted: no AW_ENCSTR needed.
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "k-91x", string.lower("K-91X"))
+
+print(f())
+```
+
+### A local named like a global the decoder reads
+```luau
+local function type(x)
+    return "kind of " .. tostring(x)
+end
+
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "k-91x", string.lower("K-91X"))
+
+print(f(), type(1))
+```
+The build is refused:
+```txt
+BUILD ERROR
+awve: linha 5: AW_ENCFUNC não pode ser usada: o script declara ou atribui `type`, que o decodificador lê (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)
+```
+Fix: rename your local.
+```luau
+local function kindOf(x)
+    return "kind of " .. tostring(x)
+end
+
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "k-91x", string.lower("K-91X"))
+
+print(f(), kindOf(1))
+```
+
+### rtKey computed differently from the key
+```luau
+-- The build key has upper-case letters, but the runtime value is lower-cased.
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "q7Rk2v9Lm4Xw8Zp1", string.lower("Q7RK2V9LM4XW8ZP1"))
+
+print(pcall(f))
+```
+The build succeeds, but the function is locked:
+```txt
+false	invalid
+```
+Fix: make `rtKey` produce exactly the key (same case, same characters).
+```luau
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "q7Rk2v9Lm4Xw8Zp1", string.reverse("1pZ8wX4mL9v2kR7q"))
+
+print(pcall(f))
+```
+Output:
+```txt
+true	secret
+```
+
+## Rules
+- Exactly 3 arguments, in parentheses: `AW_ENCFUNC(function(..) .. end, key, rtKey)`.
+- `key` is a literal: a variable or an expression such as `"a" .. "b"` is refused. Keys with a fractional part (such as `1.5`) and integers of 1e14 or more are refused; `""` is refused.
+- Encrypted: every string and number of the function, inner functions included. Not sealed under the key: the logic, the names and the `rtKey` expression (they are protected like the rest of the script).
+- `rtKey` must be a string or a number; any other value (such as `nil`) counts as a wrong key.
+- No interpolated strings (backticks) inside the function: use `..` or `string.format`.
+- No other `AW_` or `LPH_` macro inside the function.
+- Inside the function, do not pass a literal to a function marked with `AW_INLINE`: the two rewrites overlap and the build is refused.
+- The function needs at least one string or number.
+- The script must not declare or assign `bit32`, `string`, `table`, `ipairs`, `assert`, `type`, `tostring`, `tonumber`, `error` or `select`, and must not contain the names `awfdec`, `awfK` or `awfnk`.
+- Each `AW_ENCFUNC` is independent: two functions with the same key do not affect each other.
+- A changed encrypted block behaves like a wrong key: `invalid` on the call.
+- The decoder is added once at the top of the file, after the leading `--!` comments (such as `--!native`).
+
+## Errors
+Every message starts with `linha N:`. All except the last one carry the name you wrote (`AW_ENCRYPT`, `LPH_ENCFUNC`...). All except the last two end with `` (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`) ``.
+
+| Message | When |
+|---|---|
+| `AW_ENCFUNC exige argumentos entre parênteses` | Called as `AW_ENCFUNC"x"` or `AW_ENCFUNC{...}`. |
+| `AW_ENCFUNC exige exatamente 3 argumentos: a função, a chave de build e a rtKey` | Fewer or more than 3 arguments. |
+| ``AW_ENCFUNC exige uma função anônima (`function(..) .. end`) como primeiro argumento`` | The first argument is a variable or a function in parentheses. |
+| ``AW_ENCFUNC não pode ser usada: o script declara ou atribui `X`, que o decodificador lê`` | The script declares or assigns `X`, one of the globals listed in Rules. |
+| ``AW_ENCFUNC não pode ser usada: o script usa `awfdec`, `awfK` ou `awfnk`, nomes reservados à expansão`` | One of these names appears anywhere in the script. |
+| `AW_ENCFUNC exige a chave de build como literal de string ou número` | The key is a variable or an expression. |
+| ``AW_ENCFUNC exige chave numérica inteira com módulo menor que 1e14 (é o que `tostring` devolve em runtime)`` | The key has a fractional part (such as `1.5`), or is an integer of 1e14 or more. |
+| `AW_ENCFUNC recebeu uma chave com escape de string que o AWVE não modela` | The key string uses an escape the engine cannot decode, such as a backslash at the end of a line. |
+| `AW_ENCFUNC não aceita chave vazia` | The key is `""`. |
+| ``AW_ENCFUNC tem uma string interpolada, que ainda não é cifrada (use `..` ou `string.format`)`` | A backtick string inside the function. |
+| `AW_ENCFUNC contém a macro X: macros dentro de uma função cifrada ainda não são suportadas` | Another macro `X` inside the function. |
+| `AW_ENCFUNC tem um literal que o AWVE não sabe cifrar (escape de string não modelado ou número fora do alcance)` | A string with an escape the engine cannot decode (such as a backslash at the end of a line), or a number such as `1e999`, inside the function. |
+| `AW_ENCFUNC exige uma função com ao menos uma string ou um número: sem material cifrado a rtKey só decidiria um desvio` | The function has no string and no number. |
+| `AW_ENCFUNC não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | The name is used as a value (`return AW_ENCFUNC`) or with a method (`AW_ENCFUNC:x()`). |
+| `duas macros se sobrepõem (a da linha N fica dentro da reescrita da linha M): a de dentro não seria aplicada; separe-as` | The function passes a literal to a function marked with `AW_INLINE`, such as `f("secret")`. |
+
+Runtime error: `invalid`, raised when a function built with a wrong `rtKey` is called.
+
+## See also
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [AW_ENCNUM](/obfuscator/macros/encrypted-constants/aw-encnum)
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [LPH compatibility](/obfuscator/macros/lph-compatibility)
+- [Encrypted functions](/obfuscator/macros/encrypted-functions)

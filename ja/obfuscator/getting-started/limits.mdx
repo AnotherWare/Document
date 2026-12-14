@@ -1,0 +1,34 @@
+---
+title: "制限"
+description: "API のすべての制限です。各値は現在のテスト中の値です。"
+order: 60
+---
+
+<Callout type="warn" title="テスト中の値">
+以下の値はすべて現在のテスト中のものであり、公開前に変更される場合があります。
+</Callout>
+
+| 制限 | 現在のテスト中の値 | 超過した場合 |
+|---|---|---|
+| 送信するスクリプトのサイズ | 512 000 バイト（500 KB） | `413`、課金されません |
+| 結果のサイズ | 4 096 000 バイト（約 4 MB） | `413`、課金は返金されます |
+| 1 回の難読化にかかる時間 | 55 秒 | `504`、課金は返金されます |
+| アカウントあたりの実行中ジョブ数 | 2 | `429`（`AW429`） |
+| キーあたりの 1 分間の呼び出し回数 | キーで設定: 1〜600、デフォルトは 120 | `429`（`53400`） |
+| アカウントあたりの有効なキー数 | 20 | キー作成時にエラー |
+| 停止したジョブが `failed` になるまで | 3 分 | 課金は返金されます |
+| 結果の保持期間 | 24 時間 | `400`、`result not available` |
+| `/usage` に含まれる台帳の件数 | 50 | 新しい 50 件のみ |
+| キー名の長さ | 1〜80 文字 | キー作成時にエラー |
+
+各ステータスでの対処については、[エラーとリトライ](/obfuscator/getting-started/errors-and-retries)を参照してください。
+
+送信前にサイズを確認する例です。
+
+```js
+import { readFile } from "node:fs/promises";
+const bytes = (await readFile("my_script.lua")).length;
+if (bytes > 512000) console.error("Script over 500 KB. Split the script.");
+```
+
+次へ: [セキュリティ](/obfuscator/getting-started/security)。

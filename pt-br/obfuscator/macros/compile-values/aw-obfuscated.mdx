@@ -1,0 +1,203 @@
+---
+title: "AW_OBFUSCATED"
+description: "Vale true enquanto o script é ofuscado, para que o código só de teste fique fora do build final."
+order: 10
+---
+
+```luau
+boolean AW_OBFUSCATED
+```
+Vira `true` no build; em `if AW_OBFUSCATED then` o ramo morto é apagado. Apelidos: `LPH_OBFUSCATED`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (os quatro aceitam, com o mesmo resultado).
+
+## Argumentos
+
+Nenhum. Escreva o nome sem parênteses.
+
+## Retorno
+
+`true` no script ofuscado. Sem ofuscar, o nome é uma global que ninguém definiu, então vale `nil`.
+
+## Exemplos
+
+### Bloco de atalhos para rodar sem ofuscar
+Você testa o script em Luau puro e precisa de versões simples das macros ali.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+    print("running without obfuscation")
+end
+
+print(AW_ENCSTR("hello"))
+```
+```txt output Saída (preset strong)
+hello
+```
+
+</Tab>
+</Tabs>
+
+O bloco `if` inteiro é apagado do build, então a mensagem e o `AW_ENCSTR` simples nunca chegam ao resultado.
+
+### Configurações diferentes para o build
+Você mantém as configurações de teste e as de produção no mesmo arquivo.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local config
+if AW_OBFUSCATED then
+    config = { log = false, name = "release" }
+else
+    config = { log = true, name = "dev" }
+end
+
+print(config.name, config.log)
+```
+```txt output Saída (preset strong)
+release	false
+```
+
+</Tab>
+</Tabs>
+
+### Dentro de uma expressão
+Você precisa do valor dentro de uma função, não como um `if`.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function buildTag(name)
+    return name .. (AW_OBFUSCATED and " [protected]" or " [dev]")
+end
+
+print(buildTag("loader"))
+print(tostring(AW_OBFUSCATED))
+```
+```txt output Saída (preset strong)
+loader [protected]
+true
+```
+
+</Tab>
+</Tabs>
+
+Aqui o nome só vira `true`: nada é apagado, a parte `or " [dev]"` fica no resultado.
+
+## Bom uso
+
+### Coloque os atalhos num `if not AW_OBFUSCATED then` simples
+
+```luau
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+end
+```
+Só esta forma (e `if AW_OBFUSCATED then ... else ... end`) apaga o ramo morto, então os atalhos não custam nada no build.
+
+### Atribua os nomes dos atalhos como globais
+
+```luau
+if not AW_OBFUSCATED then
+    AW_LINE = 0
+end
+```
+O bloco é apagado do build, então a macro continua livre ali. Um `local` dentro do bloco terminaria no `end` dele, e a versão simples não existiria no código abaixo.
+
+## Mau uso
+
+### Dar um valor padrão com `local`
+
+```luau
+local AW_OBFUSCATED = AW_OBFUSCATED or false
+
+print("obfuscated:", AW_OBFUSCATED)
+```
+O `local` torna o nome seu no arquivo inteiro, então a macro some e o script ofuscado imprime:
+```txt
+obfuscated:	false
+```
+Correção: nunca declare nem atribua `AW_OBFUSCATED`. Sem ofuscar ele já vale `nil`, que o `if` trata como falso.
+
+### Pôr `elseif` no bloco de atalhos
+
+```luau
+local DEBUG = false
+
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+elseif DEBUG then
+    print("debug build")
+end
+
+print(AW_ENCSTR("token-123"))
+```
+Um `if` com `elseif` não é simplificado. A atribuição fica no resultado, então `AW_ENCSTR` conta como uma global sua e não é expandida, e o ramo que a define nunca roda. O script ofuscado falha com o erro do Luau `attempt to call a nil value` na linha 9 (a mensagem também traz o caminho do arquivo temporário da execução e um stack trace, que mudam a cada execução).
+
+Correção: mantenha o bloco de atalhos como `if not AW_OBFUSCATED then ... end` e passe o teste `elseif DEBUG` para um `if` próprio.
+
+### Chamar como função
+
+```luau
+if AW_OBFUSCATED() then
+    print("protected")
+end
+```
+O nome vira `true`, e `true()` não é Luau válido:
+```txt
+BUILD ERROR
+awve: falha ao analisar o Luau: error occurred while creating ast: unexpected token `(`. (starting from line 1, character 8 and ending on line 1, character 9)
+additional information: expected `then` after condition
+```
+Correção: `if AW_OBFUSCATED then`.
+
+### Errar o nome
+
+```luau
+if AW_OBFUSCATE then
+    print("protected")
+end
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_OBFUSCATE não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)
+```
+Correção: escreva `AW_OBFUSCATED`. Um nome `AW_` desconhecido é erro, nunca um `nil` silencioso.
+
+## Regras
+
+- Só `if AW_OBFUSCATED then ... end`, `if AW_OBFUSCATED then ... else ... end` e as mesmas formas com `not` apagam o ramo morto. Parênteses em volta do nome ou do `not` são aceitos.
+- O ramo que vale fica como um bloco `do ... end`, então os locais dele continuam locais a ele.
+- Blocos `if AW_OBFUSCATED` aninhados são resolvidos de fora para dentro. Funciona em qualquer lugar do arquivo, dentro de funções também.
+- Com `elseif`, ou em qualquer outra expressão (`AW_OBFUSCATED and x`), o nome só vira `true` e nada é apagado.
+- Um `local AW_OBFUSCATED` ou uma atribuição a `AW_OBFUSCATED` em qualquer lugar do arquivo torna o nome seu no arquivo inteiro.
+- As linhas nunca mudam de lugar: o ramo apagado deixa as quebras de linha, então `AW_LINE` e as linhas de erro abaixo dele continuam certas.
+
+## Erros
+
+A macro não tem mensagem própria. Estas vêm do uso errado:
+
+| Mensagem | Quando |
+|---|---|
+| `falha ao analisar o Luau: ...` | Escrita como chamada (`AW_OBFUSCATED()`): o nome vira `true` e o resultado não é Luau válido. O resto é o texto do parser: a linha é a do seu arquivo, mas a posição do caractere conta no código depois da troca do nome. |
+| `NAME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | Um nome escrito errado com o prefixo `AW_` ou `LPH_`; `NAME` é o nome que você escreveu. |
+
+## Veja também
+
+- [Macros](/obfuscator/macros): o bloco de atalhos completo.
+- [AW_LINE](/obfuscator/macros/compile-values/aw-line)
+- [AW_VERSION](/obfuscator/macros/compile-values/aw-version)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [Compatibilidade LPH](/obfuscator/macros/lph-compatibility)

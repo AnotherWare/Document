@@ -1,0 +1,172 @@
+---
+title: "Authentication"
+description: "How the API knows who you are: awo_ keys, scopes and the per-minute limit."
+order: 20
+---
+
+Every call carries your key in the `Authorization` header:
+
+```txt
+Authorization: Bearer awo_YOUR_KEY
+```
+
+<Callout type="info" title="Note">
+Only an `awo_` key works. The website login does not work on the API, and any other kind of token is refused with `401`.
+</Callout>
+
+## Create a key
+
+<Steps>
+<Step>
+
+### Open the keys screen
+
+Sign in to the AnotherWare panel and open the **Script manager**. Just below the quota meter, click **Obfuscator API keys**.
+
+</Step>
+<Step>
+
+### Fill in the fields
+
+- **Name:** something that tells you where the key is used, for example `build-server`. 1 to 80 characters.
+- **Permissions:** tick `obf.write` to obfuscate and `obf.read` to query jobs, quota and balance.
+- **Per-minute limit:** how many calls the key can make per minute (default 120).
+- **Expiry:** optional. After this date the key stops working on its own. It must be a future date.
+
+</Step>
+<Step>
+
+### Copy the token
+
+Click create. The key is shown **only once**, in a notice with a copy button. It looks like this:
+
+```txt
+awo_3f9a1c0e8b7d4a2f9e6c5b1a0d8e7f6c3b2a19f8e7d6c5b4a3f2e1d0c9b8a7f6
+```
+
+</Step>
+</Steps>
+
+<Callout type="warn" title="Save it now">
+We do not store the key in plain text, only a digest of it. If you lose the token you cannot see it again: you have to regenerate it.
+</Callout>
+
+Keep the key in an environment variable or a password vault. The examples in this documentation read it from `AW_KEY`.
+
+<Tabs>
+<Tab value="Linux and macOS">
+
+```shell
+export AW_KEY="awo_..."
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```shell
+$env:AW_KEY = "awo_..."
+```
+
+</Tab>
+</Tabs>
+
+## Scopes
+
+A scope is a key permission. There are two. See [Scope](/obfuscator/api/enum/scope).
+
+| Scope | Allows |
+|---|---|
+| `obf.write` | `POST /obf/v1/jobs` (obfuscate; spends quota or credit) |
+| `obf.read` | `GET /obf/v1/jobs/ID`, `GET /obf/v1/jobs/ID/result` and `GET /obf/v1/usage` |
+
+If the key lacks the scope of the endpoint, the response is `403`:
+
+```json
+{ "error": "missing scope obf.write", "code": "42501" }
+```
+
+Create a key with the right permission. Which scope to use:
+
+- Server that obfuscates at build time: `obf.write` and `obf.read`.
+- Internal dashboard that only shows how much quota is left: `obf.read` only. Even if that key leaks, nobody can spend your quota with it.
+
+## Per-minute limit
+
+Each key accepts a number of calls per minute, chosen at creation: 1 to 600, default 120. These values are the current value, in testing.
+
+- The minute is the clock minute (from :00 to :59).
+- Each accepted call counts. Calls refused by billing (for example, no credit) do not count.
+
+Past the limit, the response is `429` until the minute rolls over:
+
+```json
+{ "error": "rate limit exceeded", "code": "53400" }
+```
+
+<Tabs>
+<Tab value="curl">
+
+```shell
+curl -i "https://api.anotherware.net/obf/v1/usage" \
+  -H "Authorization: Bearer $AW_KEY"
+# HTTP/1.1 429 ... wait until the next minute and try again
+```
+
+</Tab>
+<Tab value="JavaScript">
+
+```js
+const r = await fetch("https://api.anotherware.net/obf/v1/usage", {
+  headers: { Authorization: `Bearer ${process.env.AW_KEY}` },
+});
+if (r.status === 429) {
+  const seconds = 60 - new Date().getSeconds();
+  await new Promise((ok) => setTimeout(ok, seconds * 1000));
+}
+```
+
+</Tab>
+<Tab value="Python">
+
+```py
+import os, time, urllib.request, urllib.error
+req = urllib.request.Request(
+    "https://api.anotherware.net/obf/v1/usage",
+    headers={"Authorization": "Bearer " + os.environ["AW_KEY"]})
+try:
+    urllib.request.urlopen(req)
+except urllib.error.HTTPError as e:
+    if e.code == 429:
+        time.sleep(60 - time.gmtime().tm_sec)
+```
+
+</Tab>
+</Tabs>
+
+## Manage keys
+
+The **Obfuscator API keys** screen shows, for each key: the prefix (the first 12 characters, such as `awo_3f9a1c0e`), the permissions, the limit, the last use and the state (active, revoked or expired).
+
+| Action | What happens |
+|---|---|
+| Revoke | The key stops working at once, for good. |
+| Regenerate | Creates a new token for the same key (same name, permissions and limit). The old token stops at once. The new one is shown only once. |
+
+- Each account can have up to 20 active keys at the same time (current value, in testing). Revoked keys do not count.
+- The name is 1 to 80 characters.
+- The expiry, if used, must be a future date. After that date the key becomes "expired" and the API answers `401`.
+
+After a revoke:
+
+```shell
+curl "https://api.anotherware.net/obf/v1/usage" \
+  -H "Authorization: Bearer awo_revoked_key"
+```
+
+```json output Response
+{ "error": "invalid credential", "code": "28000" }
+```
+
+Good practice: one key per place (one for CI, another for your PC), an expiry on temporary keys, and a look at the last use. Use you do not recognize is a sign of a leak. If a key leaks, regenerate it at once. See [Security](/obfuscator/getting-started/security).
+
+Next: [Billing](/obfuscator/getting-started/billing).

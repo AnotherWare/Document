@@ -1,0 +1,88 @@
+---
+title: "Python client"
+description: "A minimal client in Python 3, standard library only, to copy and paste."
+order: 90
+---
+
+There is no package to install. Save as `awo.py`. It uses only the standard library, reads the key from `AW_KEY`, and retries on `429`, `502`, `503` and `504`.
+
+<Callout type="warn" title="Server only">
+Do not use the key in code that runs on the client. See [Security](/obfuscator/getting-started/security).
+</Callout>
+
+```py
+# awo.py: minimal client of the obfuscator API
+import json, os, time, urllib.error, urllib.request
+
+API = "https://api.anotherware.net/obf/v1"
+
+class ApiError(Exception):
+    def __init__(self, status, body):
+        super().__init__(f"{status}: {body.get('error')}")
+        self.status, self.code = status, body.get("code")
+        self.job_id, self.refunded = body.get("job_id"), body.get("refunded", False)
+
+class Client:
+    def __init__(self, key=None):
+        self.key = key or os.environ["AW_KEY"]
+
+    def _call(self, method, path, payload=None):
+        req = urllib.request.Request(
+            API + path, method=method,
+            data=None if payload is None else json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=70) as r:
+                return json.load(r)["data"]
+        except urllib.error.HTTPError as e:
+            try:
+                body = json.load(e)
+            except ValueError:
+                body = {"error": e.reason}
+            raise ApiError(e.code, body) from None
+
+    def obfuscate(self, source, preset="strong", attempts=4, **options):
+        for i in range(attempts):
+            try:
+                return self._call("POST", "/jobs", {"source": source, "preset": preset, **options})
+            except ApiError as e:
+                if e.status not in (429, 502, 503, 504) or i + 1 == attempts:
+                    raise
+                time.sleep(2 ** i)
+
+    def job(self, job_id):    return self._call("GET", f"/jobs/{job_id}")
+    def result(self, job_id): return self._call("GET", f"/jobs/{job_id}/result")
+    def usage(self):          return self._call("GET", "/usage")
+
+if __name__ == "__main__":
+    aw = Client()
+    print("Quota left:", aw.usage()["quota"]["remaining"])
+    with open("my_script.lua", encoding="utf-8") as f:
+        job = aw.obfuscate(f.read(), "strong")
+    with open("my_script.obf.lua", "w", encoding="utf-8") as f:
+        f.write(job["output"])
+    print("Done. Job", job["job_id"], "charged", job["charge"])
+```
+
+The `timeout=70` is longer than the 55 second limit of one obfuscation (current value, in testing).
+
+Example, with error handling:
+
+```py
+from awo import Client, ApiError
+
+aw = Client()
+try:
+    job = aw.obfuscate('print("hi")', "balanced", seed=2026)
+    print(job["output"])
+except ApiError as e:
+    print(e.status, e.code, e.refunded)
+    if e.status == 403 and e.code == "AW403":
+        print("This preset is above your plan.")
+    elif e.status == 422:
+        print("Syntax error:", e)
+    if e.refunded:
+        print("(the charge has already been refunded)")
+```
+
+See also the [JavaScript client](/obfuscator/recipes/javascript-client) and [Errors and retries](/obfuscator/getting-started/errors-and-retries).

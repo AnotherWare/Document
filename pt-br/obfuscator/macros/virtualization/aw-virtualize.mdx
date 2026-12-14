@@ -1,0 +1,259 @@
+---
+title: "AW_VIRTUALIZE"
+description: "Exige que uma função rode dentro da máquina virtual, ou o build falha."
+order: 10
+---
+
+```luau
+function AW_VIRTUALIZE(f: function literal)
+```
+Devolve `f`, com a garantia de rodar dentro da VM: se o ofuscador não conseguir virtualizá-la, o build falha com a linha e o motivo. Não tem alias `LPH_*`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: `minimum`, `balanced`, `strong` e `maximum` aceitam a macro.
+
+## Argumentos
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| f | function literal | `function ... end`, escrita ali mesmo. |
+
+## Retorno
+A própria função `f`. Use o valor: guarde, devolva ou chame na hora.
+
+## Exemplos
+
+### Marcar uma função que tem de ficar na VM
+Você escreve uma função com uma lógica que nunca deve sair como Luau legível.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local sum = AW_VIRTUALIZE(function(n, ...)
+    local s = 0
+    for i = 1, n do
+        s = s + (i * i) % 86311
+    end
+    return s, select("#", ...)
+end)
+
+print(sum(100, 1, 2))
+```
+```txt output Saída (preset strong)
+338350	2
+```
+
+</Tab>
+</Tabs>
+
+O número `86311` não aparece no texto do resultado em nenhum dos quatro presets.
+
+### Chamar dentro de uma expressão
+Você só precisa da função uma vez, então a chama logo depois da macro.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local double = AW_VIRTUALIZE(function(x) return x * 2 end)(21)
+print(double)
+print(AW_VIRTUALIZE(function(a, b) return a .. b end)("ab", "cd"))
+```
+```txt output Saída (preset strong)
+42
+abcd
+```
+
+</Tab>
+</Tabs>
+
+### Manter uma função na VM quando o arquivo recua
+O script usa `getfenv` com nível, então o arquivo inteiro não pode mais rodar na VM e o ofuscador virtualiza função por função. A função marcada continua virtualizada.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+-- getfenv with a level: the file can no longer run whole in the VM
+local function callerEnv()
+    return getfenv(2)
+end
+
+local check = AW_VIRTUALIZE(function(key)
+    return key % 86311 + 1
+end)
+
+print(check(5), type(callerEnv()))
+```
+```txt output Saída (preset strong)
+6	table
+```
+
+</Tab>
+</Tabs>
+
+### Combinar com AW_NO_VIRTUALIZE para um laço quente interno
+A lógica de fora fica na VM e só o laço pesado roda como Luau normal.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local run = AW_VIRTUALIZE(function(n)
+    local hot = AW_NO_VIRTUALIZE(function(k)
+        local s = 0
+        for i = 1, k do s = s + i end
+        return s
+    end)
+    return "total " .. hot(n)
+end)
+
+print(run(1000))
+```
+```txt output Saída (preset strong)
+total 500500
+```
+
+</Tab>
+</Tabs>
+
+## Bom uso
+
+### Use como guarda de funções sensíveis
+```luau
+local check = AW_VIRTUALIZE(function(key)
+    return key % 86311 + 1
+end)
+```
+Enquanto o arquivo inteiro roda na VM, a macro não muda nada. Se uma edição futura fizer o arquivo recuar (um `getfenv` com nível, um `setfenv`), o build falha em vez de entregar esta função como Luau legível.
+
+### Passe valores por parâmetro
+```luau
+local limit = 10
+local clamp = AW_VIRTUALIZE(function(v, max)
+    return math.min(v, max)
+end)
+print(clamp(50, limit))
+```
+Quando o arquivo é virtualizado função por função, uma função marcada que lê um local do código ao redor não pode ir para a VM. Parâmetros sempre funcionam.
+
+### Ponha o código nativo dentro, não em volta
+```luau
+local run = AW_VIRTUALIZE(function(n)
+    local hot = AW_NO_VIRTUALIZE(function(k) return k * 2 end)
+    return hot(n)
+end)
+print(run(21))
+```
+Uma `AW_NO_VIRTUALIZE` dentro de uma `AW_VIRTUALIZE` é aceita. O contrário é erro.
+
+## Mau uso
+
+### Chamar como instrução
+```luau
+AW_VIRTUALIZE(function()
+    print("hi")
+end)
+```
+**Resultado** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 1: AW_VIRTUALIZE usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)
+```
+Correção: guarde o valor e chame.
+```luau
+local hello = AW_VIRTUALIZE(function()
+    print("hi")
+end)
+hello()
+```
+
+### Mencionar setfenv em qualquer ponto do script
+```luau
+local sandbox = setfenv
+local secret = AW_VIRTUALIZE(function() return 42 end)
+print(secret())
+```
+**Resultado** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: AW_VIRTUALIZE: a função da linha 2 não pôde ser virtualizada: Setfenv
+```
+Correção: tire toda menção a `setfenv`. Com ela no script, nada é virtualizado.
+
+### Ler um local de fora depois que o arquivo recuou
+```luau
+local function callerEnv() return getfenv(2) end
+local limit = 10
+local clamp = AW_VIRTUALIZE(function(v)
+    return math.min(v, limit)
+end)
+print(clamp(50))
+```
+**Resultado** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: AW_VIRTUALIZE: a função da linha 3 não pôde ser virtualizada: CapturesLocal
+```
+Correção: passe `limit` por parâmetro. Esta versão imprime `10`.
+```luau
+local function callerEnv() return getfenv(2) end
+local limit = 10
+local clamp = AW_VIRTUALIZE(function(v, max)
+    return math.min(v, max)
+end)
+print(clamp(50, limit))
+```
+
+### Pôr dentro de AW_NO_VIRTUALIZE
+```luau
+local f = AW_NO_VIRTUALIZE(function()
+    return AW_VIRTUALIZE(function() return 1 end)()
+end)
+print(f())
+```
+**Resultado** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 2: AW_VIRTUALIZE não pode ficar dentro de AW_NO_VIRTUALIZE (regra: a função nativa fica no texto do output, fora da VM)
+```
+Correção: a função nativa é texto do resultado, então não pode carregar uma exigência de VM. Inverta o aninhamento: `AW_NO_VIRTUALIZE` dentro de `AW_VIRTUALIZE`, como em [Bom uso](#bom-uso).
+
+## Regras
+- O argumento é uma função literal escrita ali mesmo. `AW_VIRTUALIZE(print)` é erro.
+- O valor da chamada tem de ser usado. Uma chamada sozinha em uma linha é erro, também quando é chamada na hora (`AW_VIRTUALIZE(function() end)()`).
+- Exige um build com VM. Os quatro presets têm. Um `AW_ATTRIBUTES(AW_VM(NONE))` no escopo do arquivo torna a macro um erro.
+- Não pode ficar dentro de `AW_NO_VIRTUALIZE` nem dos seus aliases (`LPH_NO_VIRTUALIZE`, `LPH_JIT`, `LPH_JIT_MAX`).
+- O build falha se o script menciona `setfenv`, se a função usa `getfenv` de outra forma que não `getfenv()`, `getfenv(0)` ou `getfenv(1)`, ou se o arquivo recua para função por função e a função lê um local do código ao redor.
+- Um local, função ou global que o seu script declara ou atribui com o nome `AW_VIRTUALIZE` é seu, não a macro.
+
+## Erros
+A maioria das mensagens começa com `linha N:`, a linha da chamada.
+
+| Mensagem | Quando |
+|---|---|
+| ``AW_VIRTUALIZE exige exatamente uma função literal como argumento: `AW_VIRTUALIZE(function ... end)` `` | O argumento não é uma função literal (`print`, nada, dois argumentos, uma string ou uma tabela). |
+| `AW_VIRTUALIZE usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)` | A chamada está sozinha em uma linha. |
+| `AW_VIRTUALIZE exige um modo com VM: sem ela a função ficaria nativa, no texto do output` | O build não tem VM, por exemplo com `AW_ATTRIBUTES(AW_VM(NONE))`. |
+| `AW_VIRTUALIZE não pode ficar dentro de AW_NO_VIRTUALIZE (regra: a função nativa fica no texto do output, fora da VM)` | Dentro de uma função nativa. A mensagem traz o alias que você escreveu (`LPH_JIT`...). |
+| `AW_VIRTUALIZE: a função da linha N não pôde ser virtualizada: MOTIVO` | O ofuscador não conseguiu pôr a função na VM. `N` é a linha de `function`. |
+| `AW_VIRTUALIZE não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | O nome usado como valor: `local v = AW_VIRTUALIZE`, `AW_VIRTUALIZE.x`, ou `.x` depois da chamada. |
+
+`MOTIVO` é um destes:
+
+| Motivo | Quando |
+|---|---|
+| `Setfenv` | O script menciona `setfenv`. |
+| `Getfenv` | A função cita `getfenv` de qualquer forma que não seja `getfenv()`, `getfenv(0)` ou `getfenv(1)`: um nível maior, uma função ou variável como argumento, `getfenv` como valor ou a string `"getfenv"`. |
+| `CapturesLocal` | O arquivo é virtualizado função por função e a função lê um local do código ao redor. |
+| `Unsupported` | A função usa uma construção que a VM não modela. |
+
+## Veja também
+- [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize)
+- [AW_NO_UPVALUES](/obfuscator/macros/virtualization/aw-no-upvalues)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [Presets](/obfuscator/getting-started/presets)
