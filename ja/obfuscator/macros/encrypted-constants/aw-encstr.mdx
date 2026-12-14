@@ -1,0 +1,243 @@
+---
+title: "AW_ENCSTR"
+description: "出力に平文では書かれない文字列リテラルを返します。実行時のキーに結び付けることもできます。"
+order: 10
+---
+
+```luau
+string AW_ENCSTR(text: string literal)
+string AW_ENCSTR(text: string literal, key: integer | string literal, value: any)
+```
+`text` を返します。文字列は出力内では暗号化されて保存されます。エイリアス: `LPH_ENCSTR`、`LPH_STRENC`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum(4 つすべてで両方の形式を使用でき、結果も同じです)。
+
+## 引数
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| text | 文字列リテラル | 保護する文字列です。リテラル 1 つのみで、変数や `..` は使えません。 |
+| key | 整数または文字列リテラル | キーを指定する形式のみ。ビルド時のキーで、絶対値が 1e14 未満の整数、または空でない文字列です。 |
+| value | 任意の式 | キーを指定する形式のみ。マクロのある場所で実行時に評価され、`key` と等しい場合にのみテキストが復号されます。 |
+
+## 戻り値
+
+文字列 `text` です。キーを指定する形式で `value` がキーと一致しない場合は、文字列を読み取る箇所でエラー `invalid` が発生します。誤った文字列が返されることはありません。
+
+## 使用例
+
+### 秘密の文字列
+出力から読み取れないようにしたい URL、パスワード、トークンなどがある場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local endpoint = AW_ENCSTR("https://example.com/v1/ping")
+print(endpoint)
+```
+```txt output Output (preset strong)
+https://example.com/v1/ping
+```
+
+</Tab>
+</Tabs>
+
+### 式や関数の中で
+このマクロは通常の文字列値として扱えます。メソッドを呼び出したり、連結したり、どの関数でも使用できます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function greet(name)
+    return AW_ENCSTR("Hello, ") .. name .. "!"
+end
+
+print(AW_ENCSTR("my-password-123"):upper())
+print(greet("Ana"))
+```
+```txt output Output (preset strong)
+MY-PASSWORD-123
+Hello, Ana!
+```
+
+</Tab>
+</Tabs>
+
+### 実行時のキーに結び付ける
+実行時に計算した値が、自分で決めたキーと一致するときだけ文字列を復号したい場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function key()
+    return 3000000000 + 735928559
+end
+
+print(AW_ENCSTR("locked-text", 3735928559, key()))
+print(AW_ENCSTR("hex-key-text", "a1b2c3", "a1" .. "b2c3"))
+```
+```txt output Output (preset strong)
+locked-text
+hex-key-text
+```
+
+</Tab>
+</Tabs>
+
+テキストも、キーの `3735928559` と `a1b2c3` も、出力には書かれません。
+
+### shim ブロックと併用する
+同じファイルを、難読化せずに実行する必要もある場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+end
+
+local WEBHOOK = AW_ENCSTR("https://example.com/hooks/abc123")
+print(#WEBHOOK, WEBHOOK:sub(1, 8))
+```
+```txt output Output (preset strong)
+32	https://
+```
+
+</Tab>
+</Tabs>
+
+同じファイルを通常の `luau` で実行しても、同じ行が出力されます。shim ブロックについては [マクロ](/obfuscator/macros) をご覧ください。
+
+## 推奨される使い方
+
+### 秘密の文字列は書いた場所ごとに包む
+
+```luau
+local endpoint = AW_ENCSTR("https://example.com/v1/ping")
+```
+マクロはリテラルそのものを受け取ります。秘密の文字列全体を 1 回の呼び出しに入れ、結果を local に保存してください。
+
+### 実行時のキーはコードで組み立てる
+
+```luau
+local function key()
+    return 3000000000 + 735928559
+end
+print(AW_ENCSTR("locked-text", 3735928559, key()))
+```
+出力に含まれるのは、封印されたテキストとユーザーが書いた式だけです。キーを `value` に平文のリテラルとして書くと、封印されたテキストのすぐ隣に残ってしまいます。
+
+### キーを指定する形式を負荷の高いループに入れない
+
+```luau
+local label = AW_ENCSTR("locked-text", 3735928559, key())
+for i = 1, 1000 do
+    use(label)
+end
+```
+キーを指定する形式では、マクロが評価されるたびに値が復号されます。一度だけ評価して、local を再利用してください。
+
+## 避けるべき使い方
+
+### `..` でリテラルを組み立てる
+
+```luau
+print(AW_ENCSTR("my-" .. "password"))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ENCSTR exige exatamente um literal de string, ou a forma com chave
+```
+修正方法: リテラルを 1 つで書いてください(`AW_ENCSTR("my-password")`)。
+
+### 変数を渡す
+
+```luau
+local secret = "my-password"
+print(AW_ENCSTR(secret))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_ENCSTR exige exatamente um literal de string, ou a forma com chave
+```
+修正方法: リテラルを呼び出しの中に移してください(`local secret = AW_ENCSTR("my-password")`)。
+
+### マクロを変数に代入する
+
+```luau
+local enc = AW_ENCSTR
+print(enc("my-password"))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ENCSTR usado fora de chamada direta (regra: só `AW_ENCSTR(<literal>)`)
+```
+修正方法: 文字列が必要な場所で `AW_ENCSTR("...")` を直接呼び出してください。
+
+### キーと一致しない実行時の値
+
+```luau
+local function key()
+    return 12346
+end
+
+print(pcall(function()
+    return AW_ENCSTR("locked-text", 12345, key())
+end))
+```
+```txt output Output
+false	invalid
+```
+ビルドは成功しますが、読み取り時に `invalid` が発生します。修正方法: `value` がキーとまったく同じ値になるようにしてください。整数のキーはテキストとして比較されるため、`12345` は `12345` と `"12345"` に一致しますが、`12346` や `"12345x"` には一致しません。
+
+## ルール
+
+- 最初の引数は 1 つの文字列リテラルです。`AW_ENCSTR "text"` の呼び出し形式でも同様です。
+- 単純な形式: 文字列暗号が必要です。4 つのプリセットすべてに備わっています。
+- キーを指定する形式: 引数はちょうど 3 つです。文字列暗号も VM も必要ありません。
+- 整数のキーは、実行時に `tostring` が返すテキストと比較されます。キー `5` は、値 `5` と `"5"` に一致します。
+- 文字列のキーは、開き波括弧で始めることはできません(`"{..}"` の形式はまだ受け付けられません)。
+- キーを指定する形式: スクリプトで `bit32`、`string`、`table`、`ipairs`、`assert`、`type`、`tostring`、`tonumber`、`error`、`select` を宣言したり代入したりしてはならず、`awfdec`、`awfK`、`awfnk` という名前も使えません。
+- 複数行にわたるリテラルでも、行番号はずれません。
+
+## エラー
+
+すべてのメッセージは `linha N: ` で始まります。エイリアスを使った場合、メッセージには書いたエイリアスの名前が表示されます。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| `AW_ENCSTR exige exatamente um literal de string, ou a forma com chave` | 唯一の引数が文字列リテラルでない場合。 |
+| `AW_ENCSTR exige a cifra de strings ligada: sem ela o literal ficaria em claro no output` | 文字列暗号のないビルドで単純な形式を使った場合。 |
+| ``AW_ENCSTR usado fora de chamada direta (regra: só `AW_ENCSTR(<literal>)`)`` | `local enc = AW_ENCSTR` のように、名前を値として使った場合。 |
+| `AW_ENCSTR com chave exige exatamente 3 argumentos: o literal, a chave de build e a expressão de runtime` | キーを指定する形式で、引数が 2 つ、または 4 つ以上の場合。 |
+| `AW_ENCSTR com chave exige um literal de string como primeiro argumento` | キーを指定する形式で、最初の引数が文字列リテラルでない場合。 |
+| `AW_ENCSTR com chave recebeu um literal com escape de string que o AWVE não modela` | キーを指定する形式で、リテラルにエンジンが復号しないエスケープが含まれる場合。 |
+| `AW_ENCSTR com chave exige a chave de build como literal de string ou número` | キーが変数または式の場合。 |
+| ``AW_ENCSTR com chave exige chave numérica inteira com módulo menor que 1e14 (é o que `tostring` devolve em runtime)`` | キーが小数、または絶対値が 1e14 以上の場合。 |
+| `AW_ENCSTR com chave recebeu uma chave com escape de string que o AWVE não modela` | 文字列のキーに、エンジンが復号しないエスケープが含まれる場合。 |
+| `AW_ENCSTR com chave não aceita chave vazia` | キーが `""` の場合。 |
+| ``AW_ENCSTR com chave não aceita ainda a chave entre chaves `"{..}"`: o valor que a expressão de runtime deve dar nessa forma não está documentado (docs/MACROS.md §5)`` | 文字列のキーが開き波括弧で始まる場合。 |
+| ``AW_ENCSTR com chave não pode ser usada: o script declara ou atribui `NAME`, que o decodificador lê`` | スクリプトが「ルール」に挙げたグローバルのいずれかを宣言または代入している場合。`NAME` はそのグローバルです。 |
+| ``AW_ENCSTR com chave não pode ser usada: o script usa `awfdec`, `awfK` ou `awfnk`, nomes reservados à expansão`` | スクリプトにそれらの名前のいずれかが含まれている場合。 |
+
+キーを指定する形式のメッセージはすべて、末尾が ``(forma aceita: `AW_ENCSTR(<string>, <chave inteira ou string>, <expr de runtime>)`)`` になります。
+
+実行時: `value` がキーと一致しない場合は、文字列を読み取る箇所で `invalid` が発生します。
+
+## 関連項目
+
+- [暗号化された定数](/obfuscator/macros/encrypted-constants)
+- [AW_ENCBUF](/obfuscator/macros/encrypted-constants/aw-encbuf): 同じ文字列を `buffer` として扱います。
+- [AW_ONCESTR](/obfuscator/macros/encrypted-constants/aw-oncestr): 一度だけ読み取れる文字列。
+- [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc): 関数内のすべての定数を 1 つのキーで保護します。
+- [マクロ](/obfuscator/macros): shim ブロック。
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)

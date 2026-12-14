@@ -1,0 +1,152 @@
+---
+title: "Presets"
+description: "Os quatro níveis de proteção, o que cada um inclui e como escolher."
+order: 40
+---
+
+O preset é o nível de proteção. Você escolhe um em cada pedido, no campo `preset`. Veja [Preset](/obfuscator/api/enum/preset).
+
+| | `minimum` | `balanced` | `strong` | `maximum` |
+|---|---|---|---|---|
+| Código numa máquina virtual própria | sim | sim | sim | sim |
+| Nomes de variáveis trocados | sim | sim | sim | sim |
+| Instruções cifradas | sim | sim | sim | sim |
+| Recusa rodar se for alterado, formatado ou espionado | sim | sim | sim | sim |
+| Strings cifradas uma a uma | só dentro do pacote cifrado | sim | sim, em pedaços com chave própria | sim, nível mais alto |
+| Fluxo do programa embaralhado | não | não | sim | sim |
+| Ambiente global escondido | não | não | sim | sim |
+| Quatro interpretadores diferentes no mesmo script | não | não | não | sim |
+| Gasto da cota | 1 | 1 | 1 | 2 |
+| Preço no crédito avulso | US$ 0,05 | US$ 0,10 | US$ 0,20 | US$ 0,50 |
+
+O que esperar do resultado:
+
+- O script ofuscado é bem maior que o original, porque leva a máquina virtual junto. Quanto mais forte o preset, maior o resultado.
+- Para scripts comuns, o desempenho continua bom. Laços muito pesados rodam mais devagar, como em toda ofuscação com máquina virtual.
+- Uma execução com o mesmo `source`, preset e `seed` dá a mesma saída em todos os presets. Sem `seed`, cada execução gera um resultado diferente. Veja [Resultado repetível com seed](/obfuscator/recipes/repeatable-seed).
+
+### minimum
+
+O nível mais leve. Testes e scripts simples, sem textos sensíveis.
+
+- Roda o seu código numa máquina virtual própria.
+- Troca os nomes de variáveis locais.
+- Cifra as instruções.
+- O script se recusa a rodar se for alterado, formatado ou espionado.
+- As strings só ficam protegidas dentro do pacote cifrado. Não há cifra uma a uma.
+
+Não inclui: fluxo embaralhado, ambiente global escondido e quatro interpretadores. Cota: 1. Crédito: US$ 0,05 mais a taxa de tamanho. Coberto por todos os planos com cota.
+
+```shell
+curl -X POST "https://api.anotherware.net/obf/v1/jobs" \
+  -H "Authorization: Bearer $AW_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source": "print(\"teste\")", "preset": "minimum"}'
+```
+
+### balanced
+
+Tudo do `minimum`, e mais strings cifradas uma a uma. Bom para scripts com textos que você não quer expostos, como mensagens, endereços e nomes. Não inclui: fluxo embaralhado, ambiente global escondido e quatro interpretadores.
+
+Cota: 1. Crédito: US$ 0,10 mais a taxa de tamanho. Coberto por todos os planos com cota.
+
+```json
+{
+  "source": "local url = \"https://exemplo.com/api\"\nprint(url)",
+  "preset": "balanced",
+  "seed": 2026
+}
+```
+
+### strong
+
+Tudo do `balanced`, e mais:
+
+- strings cifradas em pedaços, cada um com chave própria;
+- fluxo do programa embaralhado;
+- ambiente global escondido.
+
+O preset recomendado para scripts que você vende ou distribui. Cota: 1. Crédito: US$ 0,20 mais a taxa de tamanho. Coberto por todos os planos com cota (é o mais forte que Básico, Inicial, Pro e Elite cobrem).
+
+<Tabs>
+<Tab value="curl">
+
+```shell
+curl -X POST "https://api.anotherware.net/obf/v1/jobs" \
+  -H "Authorization: Bearer $AW_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source": "print(\"oi\")", "preset": "strong", "seed": 7}'
+```
+
+</Tab>
+<Tab value="JavaScript">
+
+```js
+const r = await fetch("https://api.anotherware.net/obf/v1/jobs", {
+  method: "POST",
+  headers: { Authorization: `Bearer ${process.env.AW_KEY}`, "Content-Type": "application/json" },
+  body: JSON.stringify({ source: 'print("oi")', preset: "strong", seed: 7 }),
+});
+console.log((await r.json()).data.charge);
+```
+
+</Tab>
+<Tab value="Python">
+
+```py
+import json, os, urllib.request
+req = urllib.request.Request(
+    "https://api.anotherware.net/obf/v1/jobs", method="POST",
+    data=json.dumps({"source": 'print("oi")', "preset": "strong", "seed": 7}).encode(),
+    headers={"Authorization": "Bearer " + os.environ["AW_KEY"], "Content-Type": "application/json"})
+print(json.load(urllib.request.urlopen(req))["data"]["charge"])
+```
+
+</Tab>
+</Tabs>
+
+### maximum
+
+Tudo do `strong`, e mais quatro interpretadores diferentes no mesmo script e strings cifradas no nível mais alto. Dá mais trabalho para produzir, por isso gasta 2 da cota. Use para o seu código mais valioso.
+
+Cota: 2. Crédito: US$ 0,50 mais a taxa de tamanho. Coberto pela cota de Médio e Top. O Básico e os bônus de Inicial, Pro e Elite cobrem só até `strong`: para usar `maximum` neles, é preciso crédito avulso.
+
+```json
+{
+  "source": "local function soma(a, b)\n  return a + b\nend\nprint(soma(2, 3))",
+  "preset": "maximum",
+  "seed": 424242,
+  "minify": false
+}
+```
+
+<Callout type="warn" title="Cota de 2">
+No Médio, com 64 de 65 usados, um `maximum` é recusado com `402`: ele precisa de 2 e só sobra 1. Veja [Cobrança](/obfuscator/getting-started/billing).
+</Callout>
+
+## Escolher um preset
+
+| Se o seu script... | Use |
+|---|---|
+| É um teste ou algo simples | `minimum` |
+| Tem textos que você não quer expostos (mensagens, endereços, nomes) | `balanced` |
+| Você vende ou distribui | `strong` |
+| É o seu código mais valioso | `maximum` |
+
+- No Básico, Inicial, Pro ou Elite, `strong` ainda sai da cota. `maximum` sai do crédito avulso.
+- Nos planos que o cobrem (Médio e Top), `maximum` gasta 2 da cota.
+- No crédito avulso, scripts grandes pagam a taxa de tamanho. Veja [Cobrança](/obfuscator/getting-started/billing).
+- Quanto mais forte o preset, maior o resultado. Se o resultado passar de 4 MB (valor atual, em teste), a API responde `413` e devolve a cobrança. Use um preset mais leve ou divida o script.
+
+Escolher pela cota:
+
+```js
+// Se a cota cobre strong, use strong; senão, balanced.
+const r = await fetch("https://api.anotherware.net/obf/v1/usage", {
+  headers: { Authorization: `Bearer ${process.env.AW_KEY}` },
+});
+const { quota } = (await r.json()).data;
+const preset = quota.max_preset === "strong" || quota.max_preset === "maximum" ? "strong" : "balanced";
+```
+
+Próximo: [Erros e repetição](/obfuscator/getting-started/errors-and-retries).

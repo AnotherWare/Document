@@ -1,0 +1,99 @@
+---
+title: "Início rápido"
+description: "Sua primeira ofuscação em três passos."
+order: 10
+---
+
+Nos exemplos, a chave fica na variável de ambiente `AW_KEY`.
+
+- Windows (PowerShell): `$env:AW_KEY = "awo_..."`
+- Linux ou macOS: `export AW_KEY="awo_..."`
+
+<Steps>
+<Step>
+
+### Confira se você tem cota ou crédito
+
+```shell
+curl "https://api.anotherware.net/obf/v1/usage" \
+  -H "Authorization: Bearer $AW_KEY"
+```
+
+Resposta (resumida):
+
+```json
+{
+  "data": {
+    "balance_cents": 500,
+    "quota": {
+      "allowance": 25,
+      "used": 0,
+      "remaining": 25,
+      "max_preset": "strong",
+      "resets_at": "2027-01-01T00:00:00"
+    }
+  }
+}
+```
+
+Você tem 25 ofuscações neste mês (`quota.remaining`) e US$ 5,00 de crédito avulso (`balance_cents`).
+
+</Step>
+<Step>
+
+### Ofusque um script
+
+```shell
+curl -X POST "https://api.anotherware.net/obf/v1/jobs" \
+  -H "Authorization: Bearer $AW_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source": "local nome = \"mundo\"\nprint(\"olá, \" .. nome)", "preset": "strong"}'
+```
+
+</Step>
+<Step>
+
+### Leia a resposta
+
+```json
+{
+  "data": {
+    "job_id": "8c1e2f4a-6b3d-4e5f-9a7b-1c2d3e4f5a6b",
+    "status": "completed",
+    "charge": { "runs": 1, "cents": 0 },
+    "balance_cents": 500,
+    "quota": {
+      "allowance": 25,
+      "used": 1,
+      "remaining": 24,
+      "max_preset": "strong",
+      "resets_at": "2027-01-01T00:00:00"
+    },
+    "output": "local a,b,c=... (script ofuscado, numa linha só) ...",
+    "report": {
+      "locals_renamed": 1,
+      "strings_encrypted": 2,
+      "functions_virtualized": 0,
+      "chunk_virtualized": true,
+      "skipped": [],
+      "string_entries": 2,
+      "string_shards": 4,
+      "string_variants": 2,
+      "protections": ["anti_tamper", "anti_trap", "anti_hook", "anti_dump"]
+    },
+    "engine_version": "awve-0.1.0"
+  }
+}
+```
+
+</Step>
+</Steps>
+
+| Chave | Descrição |
+|---|---|
+| `output` | O seu script protegido. Salve num arquivo `.lua` e use no lugar do original. |
+| `charge` | Como esta ofuscação foi paga: `runs: 1` saiu da cota do mês e `cents: 0` saiu do crédito avulso. |
+| `quota`, `balance_cents` | Os valores depois desta cobrança. |
+| `report` | Um resumo do que foi aplicado. Os números do exemplo são ilustrativos. |
+
+Próximo: [Autenticação](/obfuscator/getting-started/authentication), ou o pedido completo em [Jobs](/obfuscator/api/category/jobs).

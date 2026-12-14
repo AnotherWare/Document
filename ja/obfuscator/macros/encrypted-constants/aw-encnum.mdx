@@ -1,0 +1,225 @@
+---
+title: "AW_ENCNUM"
+description: "平文の出力に残らない数値リテラルを返します。実行時のチェックに結び付けることもできます。"
+order: 20
+---
+
+```luau
+number AW_ENCNUM(n: number literal)
+number AW_ENCNUM(n: number literal, checks: table of checks)
+```
+`n` を返します。値は平文の出力には残りません。エイリアス: `LPH_ENCNUM`、`LPH_NUMENC`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum(4 つすべてで両方の形式を使用でき、結果も同じです)。
+
+## 引数
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| n | 数値リテラル | 数値です。マイナス記号と小数部は使えますが、`60 * 60` のような式は使えません。 |
+| checks | チェックのテーブル | チェックを指定する形式のみ。`[expression] = integer` という形のエントリを 1 〜 8 個指定します。各キーは実行時に評価され、対応する整数リテラル(絶対値は 1e14 未満)と等しくなければなりません。 |
+
+## 戻り値
+
+数値 `n` です。チェックを指定する形式でチェックが一致しない場合は、数値を読み取る箇所でエラー `invalid` が発生します。誤った数値が返されることはありません。
+
+## 使用例
+
+### 秘密の定数
+出力から読み取れないようにしたい上限値、レート、ID などの場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local MAX_PLAYERS = AW_ENCNUM(24)
+local RATE = AW_ENCNUM(0.75)
+print(MAX_PLAYERS, RATE)
+```
+```txt output Output (preset strong)
+24	0.75
+```
+
+</Tab>
+</Tabs>
+
+### 式や関数の中で
+このマクロは通常の数値として扱えます。負の値も含め、算術演算に使用できます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function price(qty)
+    return qty * AW_ENCNUM(20) + AW_ENCNUM(-5)
+end
+
+print(price(3))
+print(AW_ENCNUM(86311) % 1000)
+```
+```txt output Output (preset strong)
+55
+311
+```
+
+</Tab>
+</Tabs>
+
+### 実行時のチェックに結び付ける
+実行時に計算した値が期待どおりのときだけ、数値を復号したい場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function slot()
+    return 6 * 7
+end
+
+local items = { "a", "b", "c" }
+local bonus = AW_ENCNUM(1000.5, { [slot()] = 42, [#items] = 3 })
+print(bonus * 2)
+```
+```txt output Output (preset strong)
+2001
+```
+
+</Tab>
+</Tabs>
+
+`slot()` は `42`、`#items` は `3` を返すため、2 つのチェックはどちらも一致し、数値が復号されます。
+
+## 推奨される使い方
+
+### 呼び出しごとにリテラル 1 つ
+
+```luau
+local MAX_PLAYERS = AW_ENCNUM(24)
+```
+最終的な値をそのまま書いてください。`60 * 60` は自分で計算して `3600` を渡します。
+
+### VM を使わないファイルではチェックを指定する形式を使う
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE))
+
+local function slot()
+    return 6 * 7
+end
+
+local LIMIT = AW_ENCNUM(500, { [slot()] = 42 })
+print(LIMIT)
+```
+単純な形式には VM が必要ですが、チェックを指定する形式には不要です。このファイルはビルドでき、`500` を出力します。
+
+### 負荷の高いループの外で一度だけ読み取る
+
+```luau
+local total = 0
+local bonus = AW_ENCNUM(1000.5, { [slot()] = 42 })
+for i = 1, 1000 do
+    total = total + bonus
+end
+```
+チェックを指定する形式では、マクロが評価されるたびに値が復号されます。結果は local に保持してください。
+
+## 避けるべき使い方
+
+### リテラルではなく式を渡す
+
+```luau
+local SECONDS = AW_ENCNUM(60 * 60)
+print(SECONDS)
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ENCNUM exige exatamente um literal numérico, ou a forma com chave
+```
+修正方法: `AW_ENCNUM(3600)` と書いてください。
+
+### VM を使わないファイルで単純な形式を使う
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE))
+local LIMIT = AW_ENCNUM(500)
+print(LIMIT)
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_ENCNUM exige um modo com VM: fora dela o número ficaria em claro no output
+```
+修正方法: `AW_VM(NONE)` を削除するか、「推奨される使い方」のようにチェックを指定する形式を使ってください。
+
+### 文字列と比較するチェック
+
+```luau
+local function slot()
+    return "42"
+end
+
+print(pcall(function()
+    return AW_ENCNUM(5, { [slot()] = 42 })
+end))
+```
+```txt output Output
+false	invalid
+```
+ビルドは成功しますが、読み取り時に `invalid` が発生します。チェックは数値を比較するため、`"42"` は `42` と一致しません。修正方法: 数値を返すようにしてください(`-0` は `0` と、`42.0` は `42` と一致します)。
+
+### テーブルに名前付きエントリを書く
+
+```luau
+local function slot()
+    return 42
+end
+
+print(AW_ENCNUM(5, { slot = 42 }))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 5: AW_ENCNUM com chave aceita só entradas `[<expr>] = <inteiro>` na tabela (forma aceita: `AW_ENCNUM(<número>, { [<expr>] = <inteiro>, .. })`, até 8 entradas)
+```
+修正方法: 式を角括弧で囲んでください(`{ [slot()] = 42 }`)。
+
+## ルール
+
+- 最初の引数は数値リテラル 1 つで、`-` が付いていても構いません。
+- 単純な形式: VM が必要です。4 つのプリセットすべてに備わっていますが、`AW_ATTRIBUTES(AW_VM(NONE))` を指定すると VM がなくなります。
+- チェックを指定する形式: 引数はちょうど 2 つで、数値リテラルと、`[expression] = integer` のエントリを 1 〜 8 個持つテーブルです。VM も文字列暗号も必要ありません。
+- チェックは数値を比較します。同じ数字の文字列は一致しません。
+- チェックを指定する形式: スクリプトで `bit32`、`string`、`table`、`ipairs`、`assert`、`type`、`tostring`、`tonumber`、`error`、`select` を宣言したり代入したりしてはならず、`awfdec`、`awfK`、`awfnk` という名前も使えません。
+
+## エラー
+
+すべてのメッセージは `linha N: ` で始まります。エイリアスを使った場合、メッセージには書いたエイリアスの名前が表示されます。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| `AW_ENCNUM exige exatamente um literal numérico, ou a forma com chave` | 唯一の引数が数値リテラルでない場合。 |
+| `AW_ENCNUM exige um modo com VM: fora dela o número ficaria em claro no output` | VM のないビルドで単純な形式を使った場合。 |
+| ``AW_ENCNUM usado fora de chamada direta (regra: só `AW_ENCNUM(<literal>)`)`` | `local n = AW_ENCNUM` のように、名前を値として使った場合。 |
+| `AW_ENCNUM com chave exige exatamente 2 argumentos: o número e a tabela de checagens` | チェックを指定する形式で、引数が 3 つ以上の場合。 |
+| `AW_ENCNUM com chave exige um literal numérico finito como primeiro argumento` | チェックを指定する形式で、最初の引数が数値リテラルでない場合。 |
+| ``AW_ENCNUM com chave exige a tabela `{ [<expr>] = <inteiro>, .. }` como segundo argumento`` | 2 つ目の引数がテーブルでない場合。 |
+| ``AW_ENCNUM com chave aceita só entradas `[<expr>] = <inteiro>` na tabela`` | `x = 1` のようなエントリや、リスト形式の要素がある場合。 |
+| `AW_ENCNUM com chave exige cada valor da tabela como literal inteiro com módulo menor que 1e14` | エントリの値が小数、変数、または大きすぎる値の場合。 |
+| `AW_ENCNUM com chave exige de 1 a 8 checagens na tabela, recebeu N` | テーブルが空、またはエントリが 8 個を超える場合。`N` は実際の個数です。 |
+| ``AW_ENCNUM com chave não pode ser usada: o script declara ou atribui `NAME`, que o decodificador lê`` | スクリプトが「ルール」に挙げたグローバルのいずれかを宣言または代入している場合。 |
+| ``AW_ENCNUM com chave não pode ser usada: o script usa `awfdec`, `awfK` ou `awfnk`, nomes reservados à expansão`` | スクリプトにそれらの名前のいずれかが含まれている場合。 |
+
+チェックを指定する形式のメッセージはすべて、末尾が ``(forma aceita: `AW_ENCNUM(<número>, { [<expr>] = <inteiro>, .. })`, até 8 entradas)`` になります。
+
+実行時: チェックが一致しない場合は、数値を読み取る箇所で `invalid` が発生します。
+
+## 関連項目
+
+- [暗号化された定数](/obfuscator/macros/encrypted-constants)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc)
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)

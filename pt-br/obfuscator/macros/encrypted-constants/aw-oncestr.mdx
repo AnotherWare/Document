@@ -1,0 +1,204 @@
+---
+title: "AW_ONCESTR"
+description: "Devolve um literal de string que o build garante ser lido uma vez só, no nível superior do arquivo."
+order: 40
+---
+
+```luau
+string AW_ONCESTR(text: string literal)
+```
+Devolve `text`, que o build confere ser lido uma vez só. Sem aliases.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: balanced, strong, maximum. O preset `minimum` recusa a macro (ele não tem nível de proteção de strings).
+
+## Argumentos
+
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| text | literal de string | Um literal. Sem variável, sem `..`, sem parênteses em volta, sem segundo argumento. |
+
+## Retorno
+
+A string `text`. A checagem é feita durante a ofuscação: se o código puder ler o valor duas vezes, o build falha e diz por quê.
+
+## Exemplos
+
+### Um segredo usado uma vez, direto
+Uma chave de licença ou token consumido onde é escrito.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+print(AW_ONCESTR("license-key-7731"):upper())
+```
+```txt output Saída (preset strong)
+LICENSE-KEY-7731
+```
+
+</Tab>
+</Tabs>
+
+### Por um local lido uma vez
+Você precisa do valor num local antes de repassá-lo.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local token = AW_ONCESTR("session-token") .. "-v2"
+
+local function connect(t)
+    return "connected with " .. t
+end
+
+print(connect(token))
+```
+```txt output Saída (preset strong)
+connected with session-token-v2
+```
+
+</Tab>
+</Tabs>
+
+`token` é lido uma vez, no nível superior, e passado como argumento: a função nunca o captura.
+
+### Dentro de um `if` do nível superior
+O segredo só é usado num dos ramos.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local debug_mode = false
+
+if not debug_mode then
+    print(AW_ONCESTR("production banner"))
+end
+```
+```txt output Saída (preset strong)
+production banner
+```
+
+</Tab>
+</Tabs>
+
+## Bom uso
+
+### Consuma no nível superior
+
+```luau
+print(AW_ONCESTR("license-key-7731"):upper())
+```
+A macro e toda leitura dela têm de ficar no código de nível superior do arquivo, fora de laços e funções.
+
+### Passe o valor, não capture
+
+```luau
+local token = AW_ONCESTR("session-token") .. "-v2"
+print(connect(token))
+```
+Uma função pode receber o valor como argumento. Ela não pode usar o local de dentro do próprio corpo.
+
+## Mau uso
+
+### Compilar com o preset `minimum`
+
+```luau
+print(AW_ONCESTR("license-key-7731"))
+```
+Resultado com o preset `minimum`:
+```txt
+BUILD ERROR
+awve: AW_ONCESTR requer StringProtectionLevel (L1..L5): sem ele a macro não tem runtime e não pode ficar no output
+```
+Correção: use `balanced`, `strong` ou `maximum`, ou [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr), que todo preset aceita.
+
+### Dentro de uma função
+
+```luau
+local function getKey()
+    return AW_ONCESTR("license-key-7731")
+end
+
+print(getKey())
+```
+```txt output Erro de build
+BUILD ERROR
+awve: análise de strings rejeitou o chunk:
+  linha 2, coluna 12: AW_ONCESTR (one-shot) não pode ficar dentro de função (regra: apenas no nível superior do chunk, inclusive em funções passadas como argumento)
+```
+Correção: leve a macro para o nível superior e passe o valor para a função, ou use [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr).
+
+### Dentro de um laço
+
+```luau
+for i = 1, 3 do
+    print(i, AW_ONCESTR("license-key-7731"))
+end
+```
+```txt output Erro de build
+BUILD ERROR
+awve: análise de strings rejeitou o chunk:
+  linha 2, coluna 14: AW_ONCESTR (one-shot) não pode ficar dentro de laço (regra: fora de while/repeat/for, em qualquer profundidade)
+```
+Correção: um valor usado em toda iteração não é one-shot. Use [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr).
+
+### Ler o local duas vezes
+
+```luau
+local key = AW_ONCESTR("license-key-7731")
+print(key)
+print(#key)
+```
+```txt output Erro de build
+BUILD ERROR
+awve: análise de strings rejeitou o chunk:
+  linha 1, coluna 13: `key` (de AW_ONCESTR) deve ser lida exatamente uma vez (regra: leitura única), mas é lida 2 vez(es)
+```
+Correção: use a macro direto onde o valor é necessário, ou use [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr) quando precisar do valor mais de uma vez.
+
+## Regras
+
+- Não é aceita pelo preset `minimum`.
+- Só no nível superior do arquivo: nunca dentro de laço (`while`, `repeat`, `for`) ou função, em qualquer profundidade. Um `if` ou `do` do nível superior pode.
+- Num `local`, só como valor único de um único nome: `local x = AW_ONCESTR("k")`. A macro pode ser parte desse valor (`AW_ONCESTR("k") .. "!"`).
+- Esse local tem de ser lido exatamente uma vez, no nível superior, e nunca capturado por função, reatribuído ou copiado (`local y = x`).
+- Nunca atribuída a global ou campo (`g = AW_ONCESTR("k")`, `t.k = AW_ONCESTR("k")`).
+- Não vale num arquivo que usa `_G`, `getfenv` ou `setfenv`.
+- Duas macros com o mesmo texto são entradas independentes.
+- Num arquivo que usa a macro, o código de nível superior fica em Luau nativo, fora da VM. As funções continuam virtualizadas uma a uma, exceto as que usam um local do código de nível superior.
+- Não combina com [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize) no mesmo arquivo.
+
+## Erros
+
+As regras de posição e de uso são relatadas juntas, cada uma com linha e coluna, sob `análise de strings rejeitou o chunk:` (veja Mau uso). `NAME` é o nome do seu local.
+
+| Mensagem | Quando |
+|---|---|
+| `AW_ONCESTR requer StringProtectionLevel (L1..L5): sem ele a macro não tem runtime e não pode ficar no output` | Preset `minimum`. |
+| `AW_ONCESTR exige exatamente um argumento literal de string (regra: argumento literal único, sem expressões, sem escape não suportado)` | O argumento não é um único literal de string (`..`, variável, parênteses, dois argumentos). |
+| `AW_ONCESTR (one-shot) não pode ficar dentro de laço (regra: fora de while/repeat/for, em qualquer profundidade)` | Dentro de `while`, `repeat` ou `for`. |
+| `AW_ONCESTR (one-shot) não pode ficar dentro de função (regra: apenas no nível superior do chunk, inclusive em funções passadas como argumento)` | Dentro de qualquer função. |
+| ``AW_ONCESTR em `local` só é permitido no inicializador único de um único local (regra: inicializador único de um único local)`` | `local a, b = AW_ONCESTR("k"), 1`. |
+| ``AW_ONCESTR não pode ser atribuído a global ou campo (regra: só uso direto ou `local x = ..` com leitura única; vale para a atribuição inteira, não só `x = AW_ONCESTR(...)`)`` | `g = AW_ONCESTR("k")`, `t.k = AW_ONCESTR("k")`. |
+| ``AW_ONCESTR usado fora de chamada direta (regra: só `AW_ONCESTR(<literal de string>)`; valor, método e indexação são proibidos)`` | `local f = AW_ONCESTR`. |
+| ``AW_ONCESTR em chunk com ambiente dinâmico (regra: sem ambiente dinâmico; `_G`, `getfenv` e `setfenv` podem redefinir `AW_ONCESTR` em tempo de execução)`` | O arquivo usa `_G`, `getfenv` ou `setfenv`. |
+| `` `NAME` (de AW_ONCESTR) deve ser lida exatamente uma vez (regra: leitura única), mas é lida N vez(es) `` | O local é lido 0 vezes, ou 2 ou mais. |
+| ``a leitura de `NAME` (de AW_ONCESTR) deve ficar no nível superior, fora de laços e funções (regra: leitura no nível superior)`` | O local é lido dentro de laço ou função. |
+| `` `NAME` (de AW_ONCESTR) não pode ser capturada por closure (regra: sem captura) `` | Uma função usa o local. |
+| `` `NAME` (de AW_ONCESTR) não pode ser reatribuída (regra: sem reatribuição) `` | O local recebe outro valor. |
+| `` `NAME` (de AW_ONCESTR) não pode ser copiada para outra variável (regra: sem alias) `` | `local y = x`, ou `x = x .. "!"`. |
+| `AW_NO_VIRTUALIZE exige o chunk virtualizado inteiro (VmScope::Chunk): StringMacro` | O arquivo também usa `AW_NO_VIRTUALIZE`. |
+
+## Veja também
+
+- [Constantes cifradas](/obfuscator/macros/encrypted-constants)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr): uma string lida quantas vezes quiser.
+- [Presets](/obfuscator/getting-started/presets)
+- [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize)

@@ -1,0 +1,188 @@
+---
+title: "AW_LINE"
+description: "Becomes the line number where it is written, counted in the file you sent."
+order: 20
+---
+
+```luau
+number AW_LINE
+```
+Becomes the number of the line where it is written, in the file you sent. Aliases: `LPH_LINE`.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: minimum, balanced, strong, maximum (all four accept it, same result).
+
+## Arguments
+
+None. Write the name without parentheses.
+
+## Returns
+
+A number literal: the line of the `AW_LINE` token in your source. Without obfuscation the name is `nil`.
+
+## Examples
+
+### Line numbers in log messages
+You want each log line to say where it came from.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function log(msg, line)
+    print("[line " .. line .. "] " .. msg)
+end
+
+log("started", AW_LINE)
+log("finished", AW_LINE)
+```
+```txt output Output (preset strong)
+[line 5] started
+[line 6] finished
+```
+
+</Tab>
+</Tabs>
+
+### Inside an error message
+You raise your own errors and want them to point at your source, not at the obfuscated file.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function parsePort(text)
+    local n = tonumber(text)
+    if not n then
+        error("invalid port at line " .. AW_LINE, 0)
+    end
+    return n
+end
+
+print(parsePort("8080"))
+print(pcall(parsePort, "abc"))
+```
+```txt output Output (preset strong)
+8080
+false	invalid port at line 4
+```
+
+</Tab>
+</Tabs>
+
+### Below a shim block
+The script also runs unobfuscated, with a shim block at the top.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_LINE = 0
+    print("dev build")
+end
+
+print("this is line", AW_LINE)
+```
+```txt output Output (preset strong)
+this is line	6
+```
+
+</Tab>
+</Tabs>
+
+The deleted shim block keeps its line breaks, so the count is still `6`.
+
+## Good usage
+
+### Pass it as an argument
+
+```luau
+log("started", AW_LINE)
+```
+The value is the line where the name is written, so write it at the call site and hand it to the helper.
+
+### Keep the shim value obviously fake
+
+```luau
+if not AW_OBFUSCATED then
+    AW_LINE = 0
+end
+```
+Line `0` never exists in a file, so an unobfuscated run is easy to tell apart from a real line.
+
+## Bad usage
+
+### Expecting the caller's line
+
+```luau
+local function warn(msg)
+    print("[line " .. AW_LINE .. "] " .. msg)
+end
+
+warn("first")
+warn("second")
+```
+`AW_LINE` is the line where it is written, inside `warn`, so both calls print the same number:
+```txt
+[line 2] first
+[line 2] second
+```
+Fix: take the line as a parameter and pass `AW_LINE` at each call, as in the first example.
+
+### Calling it
+
+```luau
+print("line", AW_LINE())
+```
+The name becomes a number, and a number followed by `()` is not valid Luau:
+```txt
+BUILD ERROR
+awve: falha ao analisar o Luau: error occurred while creating ast: unexpected token `(`. (starting from line 1, character 6 and ending on line 1, character 7)
+additional information: expected `)` to close function call
+```
+Fix: `print("line", AW_LINE)`.
+
+### A local with the same name elsewhere in the file
+
+```luau
+local function report()
+    local AW_LINE = "n/a"
+    return AW_LINE
+end
+
+print("report:", report())
+print("this is line", AW_LINE)
+```
+A declaration anywhere in the file makes the name yours everywhere, so the last line reads an unset global:
+```txt
+report:	n/a
+this is line	nil
+```
+Fix: rename your variable. Names starting with `AW_` and `LPH_` are reserved for macros.
+
+## Rules
+
+- The line is counted in the file you sent. The obfuscator never moves lines, even when it deletes or rewrites code above.
+- Write the name without parentheses. It is valid in any expression.
+- A `local AW_LINE` or an assignment to `AW_LINE` anywhere in the file makes the name yours in the whole file. The global assignment in a deleted shim block does not count.
+
+## Errors
+
+The macro has no message of its own. These come from misusing it:
+
+| Message | When |
+|---|---|
+| `falha ao analisar o Luau: ...` | Written as a call (`AW_LINE()`): the name becomes a number and the result is not valid Luau. The rest is the parser's text: the line is the one in your file, but the character position counts in the code after the name was replaced. |
+| `NAME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | A misspelled name with the `AW_` or `LPH_` prefix; `NAME` is the name you wrote. |
+
+## See also
+
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [AW_VERSION](/obfuscator/macros/compile-values/aw-version)
+- [Macros](/obfuscator/macros): the shim block.
+- [LPH compatibility](/obfuscator/macros/lph-compatibility)

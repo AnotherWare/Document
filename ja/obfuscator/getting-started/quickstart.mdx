@@ -1,0 +1,99 @@
+---
+title: "クイックスタート"
+description: "3 ステップで最初の難読化を行います。"
+order: 10
+---
+
+例では、キーを環境変数 `AW_KEY` から読み取ります。
+
+- Windows（PowerShell）: `$env:AW_KEY = "awo_..."`
+- Linux または macOS: `export AW_KEY="awo_..."`
+
+<Steps>
+<Step>
+
+### クォータまたはクレジットがあることを確認する
+
+```shell
+curl "https://api.anotherware.net/obf/v1/usage" \
+  -H "Authorization: Bearer $AW_KEY"
+```
+
+レスポンス（抜粋）:
+
+```json
+{
+  "data": {
+    "balance_cents": 500,
+    "quota": {
+      "allowance": 25,
+      "used": 0,
+      "remaining": 25,
+      "max_preset": "strong",
+      "resets_at": "2027-01-01T00:00:00"
+    }
+  }
+}
+```
+
+今月は 25 回の難読化が可能で（`quota.remaining`）、単体クレジットは US$ 5.00 です（`balance_cents`）。
+
+</Step>
+<Step>
+
+### スクリプトを難読化する
+
+```shell
+curl -X POST "https://api.anotherware.net/obf/v1/jobs" \
+  -H "Authorization: Bearer $AW_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source": "local name = \"world\"\nprint(\"hello, \" .. name)", "preset": "strong"}'
+```
+
+</Step>
+<Step>
+
+### レスポンスを読む
+
+```json
+{
+  "data": {
+    "job_id": "8c1e2f4a-6b3d-4e5f-9a7b-1c2d3e4f5a6b",
+    "status": "completed",
+    "charge": { "runs": 1, "cents": 0 },
+    "balance_cents": 500,
+    "quota": {
+      "allowance": 25,
+      "used": 1,
+      "remaining": 24,
+      "max_preset": "strong",
+      "resets_at": "2027-01-01T00:00:00"
+    },
+    "output": "local a,b,c=... (obfuscated script, on one line) ...",
+    "report": {
+      "locals_renamed": 1,
+      "strings_encrypted": 2,
+      "functions_virtualized": 0,
+      "chunk_virtualized": true,
+      "skipped": [],
+      "string_entries": 2,
+      "string_shards": 4,
+      "string_variants": 2,
+      "protections": ["anti_tamper", "anti_trap", "anti_hook", "anti_dump"]
+    },
+    "engine_version": "awve-0.1.0"
+  }
+}
+```
+
+</Step>
+</Steps>
+
+| キー | 説明 |
+|---|---|
+| `output` | 保護されたスクリプトです。`.lua` ファイルに保存し、元のスクリプトの代わりに使います。 |
+| `charge` | この難読化の支払い方法です。`runs: 1` は月間クォータから、`cents: 0` は単体クレジットからの差し引きがないことを表します。 |
+| `quota`、`balance_cents` | この課金の後の値です。 |
+| `report` | 適用された内容の概要です。例の数値は説明用のものです。 |
+
+次へ: [認証](/obfuscator/getting-started/authentication)、またはリクエストの詳細は [Jobs](/obfuscator/api/category/jobs) を参照してください。

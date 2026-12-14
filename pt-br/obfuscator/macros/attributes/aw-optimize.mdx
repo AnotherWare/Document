@@ -1,0 +1,159 @@
+---
+title: "AW_OPTIMIZE"
+description: "Aceita só o nível 1, que é o que o motor já faz; os outros níveis fazem o build falhar."
+order: 40
+---
+
+```luau
+void AW_OPTIMIZE(level: integer)
+```
+Aceita só o nível `1`, que é o que o motor já faz: o output é igual ao do arquivo com essa linha vazia. Atributo de [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes).
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum.
+
+## Argumentos
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| level | inteiro `0`, `1` ou `2`, sem aspas | Só `1` gera o build. `0` e `2` falham: o motor não tem otimização que deixe a proteção intacta. |
+
+## Retorno
+Nada. O output é igual, byte a byte, ao do arquivo com a linha do contêiner vazia. Apagar a linha muda os números de linha, então os bytes mudam.
+
+## Exemplos
+### Nível 1 no topo do arquivo
+Um script que já declara este atributo pode mantê-lo, e o build passa.
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_OPTIMIZE(1))
+
+local t = {}
+for i = 1, 3 do
+    t[#t + 1] = "n" .. i
+end
+print(table.concat(t, ","))
+```
+```txt output Saída (preset strong)
+n1,n2,n3
+```
+
+</Tab>
+</Tabs>
+
+### Em um contêiner LPH
+Um script escrito para o LPH mantém `LPH_ATTRIBUTES`, com o atributo pelo nome `AW_`.
+<Tabs>
+<Tab value="Luau">
+
+```luau
+LPH_ATTRIBUTES(AW_OPTIMIZE(1))
+
+local function f(x)
+    if x > 1 then return "big" else return "small" end
+end
+print(f(2) .. f(0))
+```
+```txt output Saída (preset strong)
+bigsmall
+```
+
+</Tab>
+</Tabs>
+
+## Bom uso
+### Tire de scripts novos
+```luau
+-- sem a linha AW_OPTIMIZE: o motor já faz o nível 1
+local t = {}
+```
+O nível `1` não muda nada, então um script novo não precisa do atributo.
+
+### Mantenha o nível 1 em scripts que já o têm
+```luau
+AW_ATTRIBUTES(AW_OPTIMIZE(1))
+```
+O build aceita e o output é o mesmo, então um script existente não precisa de edição.
+
+## Mau uso
+### Nível 2
+```luau
+AW_ATTRIBUTES(AW_OPTIMIZE(2))
+
+print("hello")
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_OPTIMIZE(2) não existe: o motor não tem otimização que deixe a proteção intacta (as superinstruções, a única opção de desempenho, mudam o que o atacante precisa vencer: docs/SUPERINSTRUCTIONS.md §4); só o nível 1, o do motor, é aceito
+```
+Correção: `AW_OPTIMIZE(1)`, ou tire o atributo.
+
+### Em uma função
+```luau
+local function hot(n)
+    AW_ATTRIBUTES(AW_OPTIMIZE(1))
+    return n * 2
+end
+
+print(hot(21))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 2: AW_OPTIMIZE por função não existe: as otimizações são uma por build; declare no escopo do arquivo
+```
+Correção: mova o atributo para o contêiner do arquivo, ou tire-o.
+
+### Nome LPH dentro do contêiner
+```luau
+LPH_ATTRIBUTES(LPH_OPTIMIZE(1))
+
+print("hello")
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: LPH_OPTIMIZE não é um atributo conhecido de LPH_ATTRIBUTES (atributos: AW_VM, AW_PRESET, AW_OPTIMIZE, AW_TRANSFORM, AW_INLINE, AW_UNROLL, AW_ERROR_HANDLING)
+```
+Correção: `LPH_ATTRIBUTES(AW_OPTIMIZE(1))`.
+
+### Com AW_VM(NONE)
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_OPTIMIZE(1))
+
+print("hello")
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_OPTIMIZE exige um modo com VM (Virtualization ou Ultra): sem VM não há o que otimizar
+```
+Correção: tire o `AW_OPTIMIZE` de um arquivo gerado sem a VM.
+
+## Regras
+- Só no contêiner do arquivo.
+- Exatamente um argumento, um inteiro sem aspas. `"1"`, `1.0`, `-1`, `3` e `max` são erros.
+- Só `1` gera o build, e o output é igual ao do arquivo com a linha do contêiner vazia.
+- Não em um arquivo gerado sem a VM, o que inclui `AW_VM(NONE)` no mesmo contêiner.
+
+## Erros
+| Mensagem | Quando |
+|---|---|
+| `AW_OPTIMIZE(2) não existe: o motor não tem otimização que deixe a proteção intacta (as superinstruções, a única opção de desempenho, mudam o que o atacante precisa vencer: docs/SUPERINSTRUCTIONS.md §4); só o nível 1, o do motor, é aceito` | Nível `0` ou `2` (o nível muda na mensagem). |
+| `AW_OPTIMIZE aceita exatamente um argumento, o nível inteiro: 0, 1 ou 2` | Qualquer outro argumento, ou mais de um. |
+| `AW_OPTIMIZE por função não existe: as otimizações são uma por build; declare no escopo do arquivo` | Em uma função. |
+| `AW_OPTIMIZE exige um modo com VM (Virtualization ou Ultra): sem VM não há o que otimizar` | Um build sem VM, como `AW_VM(NONE)` no mesmo contêiner. |
+| ``AW_OPTIMIZE exige argumentos entre parênteses (`AW_OPTIMIZE(..)`)`` | `AW_OPTIMIZE()`. |
+| `AW_OPTIMIZE repetido no mesmo AW_ATTRIBUTES (regra: cada atributo uma vez por contêiner)` | Dois `AW_OPTIMIZE` em um contêiner. |
+| ``AW_OPTIMIZE usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_OPTIMIZE(..))`)`` | `AW_OPTIMIZE` escrito fora do contêiner. |
+
+<Callout type="info" title="Nota">
+O erro da API põe `linha N: ` antes da mensagem.
+</Callout>
+
+## Veja também
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_PRESET](/obfuscator/macros/attributes/aw-preset)
+- [Compatibilidade LPH](/obfuscator/macros/lph-compatibility)

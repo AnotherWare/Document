@@ -1,0 +1,260 @@
+---
+title: "AW_NO_VIRTUALIZE"
+description: "Mantém uma função como Luau normal, fora da máquina virtual, para código que roda muitas vezes."
+order: 20
+---
+
+```luau
+function AW_NO_VIRTUALIZE(f: function literal)
+```
+Devolve `f`, mantida como Luau normal fora da VM. Aliases: `LPH_NO_VIRTUALIZE`, `LPH_JIT`, `LPH_JIT_MAX`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: `minimum`, `balanced`, `strong` e `maximum` aceitam a macro.
+
+## Argumentos
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| f | function literal | `function ... end`, escrita ali mesmo, sem ler nenhum local declarado fora dela. |
+
+## Retorno
+A própria função `f`. Use o valor: guarde, devolva ou chame na hora.
+
+## Exemplos
+
+### Acelerar uma função quente
+Um laço longo ou uma conta pesada roda muitas vezes e a VM o deixa lento.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local hot = AW_NO_VIRTUALIZE(function(n)
+    local s = 0
+    for i = 1, n do
+        s = s + (i * i + 86311) % 7
+    end
+    return s
+end)
+
+print(hot(20000))
+```
+```txt output Saída (preset strong)
+59999
+```
+
+</Tab>
+</Tabs>
+
+`hot` roda como Luau normal em vez de ser interpretada pela VM, e o resto do arquivo continua na VM. O número `86311` aparece no texto do resultado nos quatro presets.
+
+### Criar e chamar dentro de um laço
+A função pode ser criada dentro de um laço ou de outra função e chamada logo depois da macro.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+for i = 1, 3 do
+    print(AW_NO_VIRTUALIZE(function(v) return v + 100 end)(i))
+end
+
+local pair = AW_NO_VIRTUALIZE(function(a, b) return a + b, a * b end)
+print(pair(3, 4))
+```
+```txt output Saída (preset strong)
+101
+102
+103
+7	12
+```
+
+</Tab>
+</Tabs>
+
+### Usar um valor de fora por parâmetro
+A função nativa não pode ler um local de fora, então o valor entra como argumento.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local SCALE = 3
+
+-- SCALE goes in by parameter: the native function captures nothing
+local scale = AW_NO_VIRTUALIZE(function(v, k)
+    return v * k
+end)
+
+print(scale(14, SCALE))
+```
+```txt output Saída (preset strong)
+42
+```
+
+</Tab>
+</Tabs>
+
+### Manter um script escrito para LPH_JIT
+`LPH_JIT` é a mesma macro, então um script existente compila sem mudanças.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local dist = LPH_JIT(function(x1, y1, x2, y2)
+    return math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+end)
+
+print(dist(0, 0, 3, 4))
+```
+```txt output Saída (preset strong)
+5
+```
+
+</Tab>
+</Tabs>
+
+## Bom uso
+
+### Só em código quente
+```luau
+local hot = AW_NO_VIRTUALIZE(function(n)
+    local s = 0
+    for i = 1, n do
+        s = s + (i * i + 86311) % 7
+    end
+    return s
+end)
+```
+Use onde o custo da VM pesa: laços longos, contas pesadas, funções chamadas com muita frequência. Todas as outras funções mantêm a proteção da VM.
+
+### Mantenha quem chama na VM
+```luau
+local run = AW_VIRTUALIZE(function(n)
+    local hot = AW_NO_VIRTUALIZE(function(k) return k * 2 end)
+    return hot(n)
+end)
+print(run(21))
+```
+A lógica de decisão, as chaves e as verificações ficam virtualizadas e só a parte pesada sai da VM. O corpo nativo é texto legível, então passe a ele só os dados de que precisa. Veja [AW_VIRTUALIZE](/obfuscator/macros/virtualization/aw-virtualize).
+
+## Mau uso
+
+### Ler um local de fora
+```luau
+local step = 2
+local walk = AW_NO_VIRTUALIZE(function(n)
+    return n * step
+end)
+print(walk(10))
+```
+**Resultado** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 3: AW_NO_VIRTUALIZE exige função sem upvalues: captura `step`
+```
+Correção: passe o valor por parâmetro. Esta versão imprime `20`.
+```luau
+local step = 2
+local walk = AW_NO_VIRTUALIZE(function(n, k)
+    return n * k
+end)
+print(walk(10, step))
+```
+
+### Envolver AW_NO_UPVALUES
+```luau
+local SCALE = 3
+local scale = AW_NO_VIRTUALIZE(AW_NO_UPVALUES(function(v) return v * SCALE end))
+print(scale(14))
+```
+**Resultado** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 2: AW_NO_VIRTUALIZE exige exatamente uma função literal como argumento: `AW_NO_VIRTUALIZE(function ... end)`
+```
+Correção: as duas macros não se empilham, cada uma recebe uma função literal. Passe `SCALE` por parâmetro. Esta versão imprime `42`.
+```luau
+local SCALE = 3
+local scale = AW_NO_VIRTUALIZE(function(v, k) return v * k end)
+print(scale(14, SCALE))
+```
+
+### Usar AW_ONCESTR no mesmo script
+```luau
+local key = AW_ONCESTR("token")
+local hot = AW_NO_VIRTUALIZE(function(n) return n + 1 end)
+print(#key, hot(1))
+```
+**Resultado** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: AW_NO_VIRTUALIZE exige o chunk virtualizado inteiro (VmScope::Chunk): StringMacro
+```
+Correção: `AW_ONCESTR` deixa o arquivo fora da VM. Use [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr) no lugar. Esta versão imprime `5` e `2`.
+```luau
+local key = AW_ENCSTR("token")
+local hot = AW_NO_VIRTUALIZE(function(n) return n + 1 end)
+print(#key, hot(1))
+```
+
+### Chamar como instrução
+```luau
+AW_NO_VIRTUALIZE(function()
+    print("hi")
+end)
+```
+**Resultado** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 1: AW_NO_VIRTUALIZE usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)
+```
+Correção: guarde o valor e chame.
+```luau
+local hello = AW_NO_VIRTUALIZE(function()
+    print("hi")
+end)
+hello()
+```
+
+## Regras
+- A função não pode ler nem escrever um local declarado fora dela. Ela pode usar os próprios parâmetros, os próprios locais e laços, e globais (`print`, `math`...). A mensagem diz o nome da variável.
+- O corpo fica como texto Luau no resultado. Use só em funções que não guardam segredo.
+- O arquivo inteiro tem de rodar na VM. Se o script menciona `setfenv`, usa `getfenv` de outra forma que não `getfenv()`, `getfenv(0)` ou `getfenv(1)` ou usa [AW_ONCESTR](/obfuscator/macros/encrypted-constants/aw-oncestr), o build falha.
+- O valor da chamada tem de ser usado.
+- Uma chamada não pode ficar dentro de outra, também com aliases diferentes.
+- Sem VM (`AW_ATTRIBUTES(AW_VM(NONE))`), a chamada é trocada pela própria função e o script roda igual.
+- Não existe `AW_VM(NONE)` por função. Use esta macro.
+- Com um alias, as mensagens trazem o nome que você escreveu, por exemplo ``LPH_JIT exige função sem upvalues: captura `x` ``.
+
+## Erros
+A maioria das mensagens começa com `linha N:`, a linha do problema. `NOME` é o nome que você escreveu (`AW_NO_VIRTUALIZE`, `LPH_NO_VIRTUALIZE`, `LPH_JIT` ou `LPH_JIT_MAX`).
+
+| Mensagem | Quando |
+|---|---|
+| ``NOME exige função sem upvalues: captura `x` `` | A função lê ou escreve o local de fora `x`. |
+| ``NOME exige exatamente uma função literal como argumento: `NOME(function ... end)` `` | O argumento não é uma função literal (um nome, nada, dois argumentos, uma string, uma tabela, outra macro). |
+| `NOME usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)` | A chamada está sozinha em uma linha. |
+| `NOME não pode ficar dentro de outra NOME (regra: uma chamada por vez)` | Uma chamada dentro de outra. |
+| ``NOME usado fora de chamada direta (regra: só `NOME(function ... end)`)`` | O nome usado como valor (`local w = AW_NO_VIRTUALIZE`), ou `.x` depois do nome ou da chamada. |
+| `AW_NO_VIRTUALIZE exige o chunk virtualizado inteiro (VmScope::Chunk): MOTIVO` | O arquivo não pôde ir inteiro para a VM. Sempre diz `AW_NO_VIRTUALIZE`, seja qual for o alias que você escreveu. |
+
+`MOTIVO` é um destes:
+
+| Motivo | Quando |
+|---|---|
+| `Setfenv` | O script menciona `setfenv`. |
+| `Getfenv` | O script cita `getfenv` de qualquer forma que não seja `getfenv()`, `getfenv(0)` ou `getfenv(1)`: um nível maior, uma função ou variável como argumento, `getfenv` como valor ou a string `"getfenv"`. |
+| `StringMacro` | O script usa `AW_ONCESTR`. |
+| `Unsupported` | O arquivo usa uma construção que a VM não modela. |
+
+## Veja também
+- [AW_VIRTUALIZE](/obfuscator/macros/virtualization/aw-virtualize)
+- [AW_NO_UPVALUES](/obfuscator/macros/virtualization/aw-no-upvalues)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [Compatibilidade LPH](/obfuscator/macros/lph-compatibility)

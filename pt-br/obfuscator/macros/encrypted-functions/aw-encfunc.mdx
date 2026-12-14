@@ -1,0 +1,314 @@
+---
+title: "AW_ENCFUNC"
+description: "Cifra todas as strings e números de uma função com uma chave de build; a função só funciona se uma chave de execução bater."
+order: 10
+---
+
+```luau
+function AW_ENCFUNC(f: function literal, key: string literal | integer literal, rtKey: any)
+```
+Devolve `f` com todas as suas strings e números selados com `key`; ela só roda se `rtKey` for igual a `key`. Aliases: `AW_ENCRYPT`, `LPH_ENCFUNC`, `LPH_FUNCENC`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (todos aceitam a macro e dão a mesma saída).
+
+## Argumentos
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| f | função literal | `function(..) .. end` escrita ali mesmo, nem variável nem entre parênteses. Precisa ter ao menos uma string ou um número. As funções internas entram junto. |
+| key | literal de string ou inteiro literal | Chave de build. Uma string não vazia, ou um inteiro (pode ser negativo) com valor absoluto menor que 1e14. Não fica guardada no resultado. |
+| rtKey | qualquer expressão | Avaliada quando a função é criada. Precisa ser a mesma string que `key`, ou um número cujo `tostring` seja essa string (a chave `5` e a rtKey `"5"` batem). |
+
+## Retorno
+Uma função que se comporta como `f` quando `rtKey` bate. Caso contrário, uma função que dá o erro `invalid` quando é chamada; o corpo de `f` nunca roda.
+
+## Exemplos
+
+### Liberar uma função com uma chave calculada na execução
+O caso comum: o valor da chave vem do seu próprio código quando o script roda, nunca de um literal.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+-- The runtime key is computed when the script runs; it is never written as a literal.
+local function licenseKey()
+    return string.rep("ab", 3) .. tostring(40 + 2)
+end
+
+local price = AW_ENCFUNC(function(qty)
+    return "total: " .. (qty * 7 + 1.5)
+end, "ababab42", licenseKey())
+
+print(price(2))
+print(price(3))
+```
+```txt output Saída (preset strong)
+total: 15.5
+total: 22.5
+```
+
+</Tab>
+</Tabs>
+
+### Chave errada ou ausente
+O que acontece quando `rtKey` não bate: a criação funciona, a chamada dá `invalid`.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local secret = AW_ENCFUNC(function()
+    return "never shown"
+end, "right", "wrong")
+
+print(pcall(secret))
+
+-- nil (or any value that is not a string or number) also counts as a wrong key
+local nokey = AW_ENCRYPT(function()
+    return "never shown"
+end, "right", nil)
+
+print(pcall(nokey))
+```
+```txt output Saída (preset strong)
+false	invalid
+false	invalid
+```
+
+</Tab>
+</Tabs>
+
+### Dentro de uma tabela, com chave inteira e varargs
+A macro é uma expressão, então pode ficar num campo de tabela; upvalues e `...` funcionam normalmente.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+-- Integer key: the runtime value may be the number or its text.
+local base = 100
+
+local api = {
+    greet = AW_ENCFUNC(function(name, ...)
+        local extra = select("#", ...)
+        return "hello, " .. name .. " (" .. (base + extra) .. ")"
+    end, 73519, tonumber("73" .. "519")),
+}
+
+print(api.greet("ana"))
+print(api.greet("bob", 1, 2))
+```
+```txt output Saída (preset strong)
+hello, ana (100)
+hello, bob (102)
+```
+
+</Tab>
+</Tabs>
+
+<Callout type="info" title="Nota">
+O preset não muda o resultado: estes exemplos imprimem a mesma saída com `minimum`, `balanced`, `strong` e `maximum`. Veja [Presets](/obfuscator/getting-started/presets).
+</Callout>
+
+## Bom uso
+
+### Use uma chave longa e aleatória, produzida na execução
+```luau
+-- Long random build key; the runtime value comes from your own check, not from a literal.
+local function fetchKey()
+    local parts = { "q7Rk2v9L", "m4Xw8Zp1" }
+    return table.concat(parts)
+end
+
+local unlock = AW_ENCFUNC(function()
+    return "premium features on"
+end, "q7Rk2v9Lm4Xw8Zp1", fetchKey())
+
+print(unlock())
+```
+A expressão `rtKey` continua no resultado, então uma chave literal ali a entrega. Uma chave curta pode ser adivinhada offline por quem tem o arquivo.
+
+### Trate a chave errada com pcall
+```luau
+local unlock = AW_ENCFUNC(function()
+    return "premium features on"
+end, "q7Rk2v9Lm4Xw8Zp1", "not-the-key")
+
+-- A wrong key raises "invalid" when the function is called: handle it.
+local ok, result = pcall(unlock)
+if ok then
+    print(result)
+else
+    print("locked: " .. result)
+end
+```
+Uma chave errada não falha na criação; ela dá `invalid` na primeira chamada. Aqui o script imprime `locked: invalid` em vez de parar.
+
+### Mantenha o arquivo rodando sem ofuscação
+```luau
+-- Lets the same file run without obfuscation (the block is removed when obfuscated).
+if not AW_OBFUSCATED then
+    AW_ENCFUNC = function(f) return f end
+end
+
+local f = AW_ENCFUNC(function()
+    return "works in both"
+end, "q7Rk2v9Lm4Xw8Zp1", string.reverse("1pZ8wX4mL9v2kR7q"))
+
+print(f())
+```
+O Luau puro roda o substituto; o build ofuscado remove o bloco e cifra a função. Escreva o substituto como global, não `local`. Veja [Macros](/obfuscator/macros).
+
+## Mau uso
+
+### Chave de build numa variável
+```luau
+local KEY = "ababab42"
+
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, KEY, KEY)
+
+print(f())
+```
+O build é recusado:
+```txt
+BUILD ERROR
+awve: linha 3: AW_ENCFUNC exige a chave de build como literal de string ou número (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)
+```
+Correção: escreva a chave como literal e calcule só a `rtKey`.
+```luau
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "ababab42", string.rep("ab", 3) .. "42")
+
+print(f())
+```
+
+### Outra macro dentro da função
+```luau
+local f = AW_ENCFUNC(function()
+    return AW_ENCSTR("secret")
+end, "k-91x", string.lower("K-91X"))
+
+print(f())
+```
+O build é recusado:
+```txt
+BUILD ERROR
+awve: linha 1: AW_ENCFUNC contém a macro AW_ENCSTR: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)
+```
+Correção: tire a macro de dentro. As strings da função já são cifradas.
+```luau
+-- The strings of the function are already encrypted: no AW_ENCSTR needed.
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "k-91x", string.lower("K-91X"))
+
+print(f())
+```
+
+### Uma local com o nome de uma global que o decodificador lê
+```luau
+local function type(x)
+    return "kind of " .. tostring(x)
+end
+
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "k-91x", string.lower("K-91X"))
+
+print(f(), type(1))
+```
+O build é recusado:
+```txt
+BUILD ERROR
+awve: linha 5: AW_ENCFUNC não pode ser usada: o script declara ou atribui `type`, que o decodificador lê (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)
+```
+Correção: renomeie a sua local.
+```luau
+local function kindOf(x)
+    return "kind of " .. tostring(x)
+end
+
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "k-91x", string.lower("K-91X"))
+
+print(f(), kindOf(1))
+```
+
+### rtKey calculada diferente da chave
+```luau
+-- The build key has upper-case letters, but the runtime value is lower-cased.
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "q7Rk2v9Lm4Xw8Zp1", string.lower("Q7RK2V9LM4XW8ZP1"))
+
+print(pcall(f))
+```
+O build funciona, mas a função fica travada:
+```txt
+false	invalid
+```
+Correção: faça a `rtKey` produzir exatamente a chave (mesmas maiúsculas, mesmos caracteres).
+```luau
+local f = AW_ENCFUNC(function()
+    return "secret"
+end, "q7Rk2v9Lm4Xw8Zp1", string.reverse("1pZ8wX4mL9v2kR7q"))
+
+print(pcall(f))
+```
+Saída:
+```txt
+true	secret
+```
+
+## Regras
+- Exatamente 3 argumentos, entre parênteses: `AW_ENCFUNC(function(..) .. end, key, rtKey)`.
+- `key` é um literal: variável ou expressão como `"a" .. "b"` é recusada. Chaves com parte fracionária (como `1.5`) e inteiros de 1e14 ou mais são recusados; `""` é recusada.
+- Cifrado: todas as strings e números da função, inclusive das funções internas. Não selado com a chave: a lógica, os nomes e a expressão `rtKey` (eles são protegidos como o resto do script).
+- `rtKey` precisa ser string ou número; qualquer outro valor (como `nil`) conta como chave errada.
+- Nada de strings interpoladas (crases) dentro da função: use `..` ou `string.format`.
+- Nenhuma outra macro `AW_` ou `LPH_` dentro da função.
+- Dentro da função, não passe um literal para uma função marcada com `AW_INLINE`: as duas reescritas se sobrepõem e o build é recusado.
+- A função precisa de ao menos uma string ou um número.
+- O script não pode declarar nem atribuir `bit32`, `string`, `table`, `ipairs`, `assert`, `type`, `tostring`, `tonumber`, `error` ou `select`, e não pode conter os nomes `awfdec`, `awfK` ou `awfnk`.
+- Cada `AW_ENCFUNC` é independente: duas funções com a mesma chave não se afetam.
+- Um bloco cifrado alterado se comporta como chave errada: `invalid` na chamada.
+- O decodificador é adicionado uma vez no topo do arquivo, depois dos comentários `--!` do começo (como `--!native`).
+
+## Erros
+Toda mensagem começa com `linha N:`. Todas, menos a última, trazem o nome que você escreveu (`AW_ENCRYPT`, `LPH_ENCFUNC`...). Todas, menos as duas últimas, terminam com `` (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`) ``.
+
+| Mensagem | Quando |
+|---|---|
+| `AW_ENCFUNC exige argumentos entre parênteses` | Chamada como `AW_ENCFUNC"x"` ou `AW_ENCFUNC{...}`. |
+| `AW_ENCFUNC exige exatamente 3 argumentos: a função, a chave de build e a rtKey` | Menos ou mais de 3 argumentos. |
+| ``AW_ENCFUNC exige uma função anônima (`function(..) .. end`) como primeiro argumento`` | O primeiro argumento é uma variável ou uma função entre parênteses. |
+| ``AW_ENCFUNC não pode ser usada: o script declara ou atribui `X`, que o decodificador lê`` | O script declara ou atribui `X`, uma das globais listadas em Regras. |
+| ``AW_ENCFUNC não pode ser usada: o script usa `awfdec`, `awfK` ou `awfnk`, nomes reservados à expansão`` | Um desses nomes aparece em qualquer lugar do script. |
+| `AW_ENCFUNC exige a chave de build como literal de string ou número` | A chave é uma variável ou uma expressão. |
+| ``AW_ENCFUNC exige chave numérica inteira com módulo menor que 1e14 (é o que `tostring` devolve em runtime)`` | A chave tem parte fracionária (como `1.5`), ou é um inteiro de 1e14 ou mais. |
+| `AW_ENCFUNC recebeu uma chave com escape de string que o AWVE não modela` | A string da chave usa um escape que o motor não decodifica, como uma barra invertida no fim da linha. |
+| `AW_ENCFUNC não aceita chave vazia` | A chave é `""`. |
+| ``AW_ENCFUNC tem uma string interpolada, que ainda não é cifrada (use `..` ou `string.format`)`` | Uma string com crases dentro da função. |
+| `AW_ENCFUNC contém a macro X: macros dentro de uma função cifrada ainda não são suportadas` | Outra macro `X` dentro da função. |
+| `AW_ENCFUNC tem um literal que o AWVE não sabe cifrar (escape de string não modelado ou número fora do alcance)` | Uma string com um escape que o motor não decodifica (como uma barra invertida no fim da linha), ou um número como `1e999`, dentro da função. |
+| `AW_ENCFUNC exige uma função com ao menos uma string ou um número: sem material cifrado a rtKey só decidiria um desvio` | A função não tem nenhuma string nem número. |
+| `AW_ENCFUNC não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | O nome é usado como valor (`return AW_ENCFUNC`) ou com método (`AW_ENCFUNC:x()`). |
+| `duas macros se sobrepõem (a da linha N fica dentro da reescrita da linha M): a de dentro não seria aplicada; separe-as` | A função passa um literal para uma função marcada com `AW_INLINE`, como `f("secret")`. |
+
+Erro em tempo de execução: `invalid`, quando uma função criada com uma `rtKey` errada é chamada.
+
+## Veja também
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [AW_ENCNUM](/obfuscator/macros/encrypted-constants/aw-encnum)
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [Compatibilidade LPH](/obfuscator/macros/lph-compatibility)
+- [Funções cifradas](/obfuscator/macros/encrypted-functions)

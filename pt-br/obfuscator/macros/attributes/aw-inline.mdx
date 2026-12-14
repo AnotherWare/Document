@@ -1,0 +1,287 @@
+---
+title: "AW_INLINE"
+description: "Troca cada chamada de uma pequena função local pela expressão que ela devolve."
+order: 60
+---
+
+```luau
+void AW_INLINE(enabled: true)
+```
+Atributo de função, escrito no [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes) de uma `local function` do nível superior: cada chamada vira a expressão devolvida, com os argumentos no lugar dos parâmetros. Aliases: nenhum; o nome continua `AW_INLINE` também dentro de `LPH_ATTRIBUTES`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (os quatro aceitam; os exemplos imprimem o mesmo nos quatro).
+
+## Argumentos
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| enabled | `true` | `false` é recusado. |
+
+## Retorno
+
+Nada. Cada chamada `f(a, b)` é trocada pela expressão do `return`, entre parênteses, então dá exatamente um valor. A declaração continua no arquivo. O ofuscador só faz isso quando consegue provar que o resultado é o mesmo, inclusive a ordem em que os argumentos rodam; senão o build falha com o motivo.
+
+## Exemplos
+
+### Uma função auxiliar pequena
+Uma auxiliar de uma linha, chamada com locais e literais.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function area(w, h)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return w * h
+end
+
+local width, height = 4, 5
+print(area(width, height), area(2, 3) + 1)
+```
+```txt output Saída (preset strong)
+20	7
+```
+
+</Tab>
+</Tabs>
+
+### Argumentos com efeitos colaterais
+Os argumentos são chamadas. Cada um continua rodando uma vez, na ordem original, e as chamadas aninhadas também são inlinadas.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function sub(a, b)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a - b
+end
+
+local log = {}
+local function note(x)
+    log[#log + 1] = x
+    return x
+end
+
+print(sub(note(10), note(3)), sub(sub(20, 5), 4))
+print(table.concat(log, ","))
+```
+```txt output Saída (preset strong)
+7	11
+10,3
+```
+
+</Tab>
+</Tabs>
+
+### Devolver um só valor de uma chamada
+A auxiliar envolve uma chamada de biblioteca que devolve vários valores. Os parênteses guardam só o primeiro, como no Luau comum.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function find_b(s)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return (string.find(s, "b"))
+end
+
+local a, b = find_b("abc")
+print(a, b)
+if find_b("xbx") == 2 then
+    print("found at 2")
+end
+```
+```txt output Saída (preset strong)
+2	nil
+found at 2
+```
+
+</Tab>
+</Tabs>
+
+## Bom uso
+
+### Deixe o corpo como uma expressão dos parâmetros
+
+```luau
+local function sub(a, b)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a - b
+end
+```
+Só parâmetros, literais e operadores: assim qualquer argumento é aceito, inclusive chamadas, e a ordem é mantida.
+
+### Passe valores de fora como argumentos
+
+```luau
+local function scaled(a, k)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a * k
+end
+```
+A expressão não pode ler um local do arquivo. Passá-lo como parâmetro deixa o texto inlinado exato.
+
+### Envolva uma chamada devolvida em parênteses
+
+```luau
+return (string.find(s, "b"))
+```
+Uma chamada solta pode devolver vários valores, o que a expressão inlinada não consegue reproduzir, então ela é recusada.
+
+## Mau uso
+
+### Chamar como statement
+
+```luau
+local function twice(a)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a * 2
+end
+
+twice(5)
+print("done")
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 2: chamada de `twice` na linha 6 como statement: o resultado é descartado; só em posição de expressão
+```
+Correção: use o resultado (`local r = twice(5)`) ou tire a chamada.
+
+### Ler um local do arquivo
+
+```luau
+local scale = 3
+
+local function scaled(a)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a * scale
+end
+
+print(scaled(2))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 4: a expressão de `scaled` lê `scale`, que é local ou parâmetro em algum ponto do arquivo (upvalue ou sombra): só parâmetros, globais e literais
+```
+Correção: acrescente um parâmetro, `scaled(a, k)`, e chame `scaled(2, scale)`.
+
+### Mais que um return no corpo
+
+```luau
+local function half(a)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    local h = a / 2
+    return h
+end
+
+print(half(8))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 2: AW_INLINE exige que o corpo de `half` seja só `return <expr>` depois do contêiner: há 1 statement(s) antes do return
+```
+Correção: `return a / 2`.
+
+### Chamar dentro de um laço desenrolado por AW_UNROLL
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local function sq(a)
+    AW_ATTRIBUTES(AW_INLINE(true))
+    return a * a
+end
+
+local s = 0
+for i = 1, 3 do
+    s = s + sq(i)
+end
+print(s)
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 10: duas macros se sobrepõem (a da linha 10 fica dentro da reescrita da linha 9): a de dentro não seria aplicada; separe-as
+```
+Correção: tire um dos dois atributos, ou chame a função fora do laço desenrolado.
+
+## Regras
+
+A função:
+
+- Uma `local function` no nível superior do arquivo, declarada uma vez (nenhum outro local, parâmetro ou variável de laço com o mesmo nome). Função global, método, função anônima e função dentro de outro bloco dão erro.
+- O corpo é só `return <expressão>`: uma expressão, em uma linha, sem `...`, sem literal de função, sem chamar a si mesma e sem nome `AW_` ou `LPH_`.
+- Sem `...` e sem nomes repetidos nos parâmetros.
+- A expressão lê só parâmetros, literais e globais que nenhum `local` do arquivo esconde.
+
+As chamadas:
+
+- Só chamadas diretas `f(a, b)` usadas como valor, depois da declaração, com tantos argumentos quanto parâmetros.
+- Não como statement, não `f` como valor ou reatribuída, não `f(..).x`, não `f(..):m()`, não `f "x"` nem `f {..}`.
+- Precisa haver ao menos uma chamada.
+- Nenhuma macro `AW_` ou `LPH_` dentro de uma chamada.
+
+Ordem de avaliação:
+
+- Argumentos literais (número, string, `true`, `false`, `nil`) podem ser usados quantas vezes for, ou nenhuma.
+- Argumentos que são nomes também podem repetir ou sumir, a não ser que a expressão chame uma função.
+- Quando um argumento é outra coisa (uma chamada, por exemplo): a expressão só pode usar parâmetros, literais, aritmética, comparação, `..`, `not` e `-` unário (sem chamada, índice, `#`, `and`/`or` ou global); todo parâmetro cujo argumento não é literal aparece exatamente uma vez, na ordem dos argumentos; e nenhum argumento que é nome vem antes de um argumento que roda código.
+- Um argumento literal com quebra de linha só pode aparecer uma vez na expressão.
+
+Outros:
+
+- Os números de linha não mudam.
+- Sem ofuscar, `AW_ATTRIBUTES` precisa de um shim: veja [Macros](/obfuscator/macros).
+
+## Erros
+
+Toda mensagem começa com `linha N: `. Na tabela, `f` é a sua função, `L`, `L1` e `L2` são linhas, `X`, `Y` e `N` são contagens, `p` é um parâmetro e `name` é um nome do seu código.
+
+| Mensagem | Quando |
+|---|---|
+| `AW_INLINE(false) não é suportado: a inlining sem verificação pode mudar o programa` | `false`. |
+| `AW_INLINE aceita exatamente um argumento: true ou false` | Outro argumento, ou mais de um. |
+| `` AW_INLINE exige argumentos entre parênteses (`AW_INLINE(..)`) `` | `AW_INLINE()`. |
+| `` AW_INLINE usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_INLINE(..))`) `` | Escrito solto, fora do contêiner. |
+| `` AW_INLINE vale por função: declare-o no contêiner de uma `local function f(..) AW_ATTRIBUTES(AW_INLINE(true)) return <expr> end` `` | No contêiner do arquivo. |
+| `` AW_INLINE exige uma `local function f(..)` no nível superior do arquivo, com chamadas diretas: esta é ... `` | Não é uma `local function` do nível superior. O final diz o tipo: `` uma função global ou de tabela (`function f()`) ``, `` um método (`function t:m()`) ``, `` uma `local function` dentro de outro bloco ou função `` ou `uma função anônima`. |
+| `` AW_INLINE exige que o corpo de `f` seja só `return <expr>` depois do contêiner: há N statement(s) antes do return `` | Statements antes do `return`. |
+| `` AW_INLINE exige que o corpo de `f` termine em `return <expr>` `` | O corpo não tem `return`. |
+| `` AW_INLINE exige `return <expr>` com uma só expressão em `f` (o return tem N) `` | `return a, b`. |
+| `` AW_INLINE não aceita `...` nos parâmetros de `f` (vararg) `` | `...` nos parâmetros. |
+| `` AW_INLINE não aceita parâmetros repetidos em `f` `` | O mesmo nome de parâmetro duas vezes. |
+| `` a expressão de retorno de `f` ocupa mais de uma linha: o inlining a copiaria e mudaria a contagem de linhas `` | A expressão ocupa várias linhas. |
+| `` a expressão de retorno de `f` contém uma macro AW_/LPH_: a macro não seria expandida nas cópias `` | Uma macro na expressão. |
+| `` o return de `f` é uma chamada, que pode devolver vários valores: escreva `return (<chamada>)` para o inlining ser exato `` | `return g(a)` sem parênteses. |
+| `` a expressão de `f` contém um literal de função: não é inlinada `` | `function ... end` na expressão. |
+| `` a expressão de `f` usa `...` (vararg): não é inlinada `` | `...` na expressão. |
+| `` a expressão de `f` lê `name`, nome reservado de macro `` | A expressão lê um nome `AW_` ou `LPH_`. |
+| `` a expressão de `f` lê `name`, que é local ou parâmetro em algum ponto do arquivo (upvalue ou sombra): só parâmetros, globais e literais `` | A expressão lê um local do arquivo. |
+| `` `f` é declarada mais de uma vez no arquivo (local, parâmetro ou variável de laço do mesmo nome): o inlining não resolve sombras `` | Outra declaração com o mesmo nome. |
+| `` `f` é recursiva (ou usa a si mesma como valor): não é inlinada `` | A expressão usa `f`. |
+| `` `f` é reatribuída pela declaração global da linha L: não é inlinada `` | Um `function f()` em outro ponto do arquivo. |
+| `` `f` é usada como valor ou reatribuída na linha L: só chamadas diretas `f(..)` são aceitas `` | `local h = f`, `{ f }`, `f = nil`. |
+| `` `f` é indexada ou usada fora de uma chamada direta (byte N): só chamadas diretas `f(..)` são aceitas `` | `f(1).x`, `f.x`. |
+| `` `f` não é chamada em lugar nenhum: não há o que inlinar `` | Nenhuma chamada. |
+| `` chamada de `f` na linha L antes da declaração: lá `f` ainda é um global `` | Uma chamada acima da declaração. |
+| `` chamada de `f` na linha L como statement: o resultado é descartado; só em posição de expressão `` | `f(1)` sozinho numa linha. |
+| `` chamada de `f` na linha L fora da forma `f(args)` (sufixo, método, string ou tabela como argumento) `` | `f(1):upper()`, `f "x"`, `f {..}`. |
+| `` chamada de `f` na linha L com X argumento(s), mas `f` tem Y parâmetro(s) `` | Número errado de argumentos. |
+| `` chamada de `f` na linha L contém uma macro AW_/LPH_: a macro não seria expandida dentro do texto inlinado `` | Uma macro em um argumento. |
+| `` chamada de `f` na linha L: o argumento N é um nome e um argumento depois dele roda código, que poderia mudar o nome antes de ele ser lido `` | `f(x, g())`. |
+| `` chamada de `f` na linha L: um argumento que não é literal nem nome exige que a expressão de `f` só combine parâmetros e literais por operadores aritméticos, de comparação, `..` ou `not` (sem chamadas, índices, `#`, and/or, if, globais), para manter a ordem de avaliação `` | Uma chamada como argumento, e a expressão não é pura. |
+| `` chamada de `f` na linha L: o parâmetro `p` ocorre N vez(es) na expressão, e um argumento que não é literal exige exatamente uma ocorrência `` | Uma chamada como argumento, e o parâmetro aparece 0 ou 2+ vezes. |
+| `` chamada de `f` na linha L: os parâmetros ocorrem na expressão em ordem diferente da dos argumentos, o que trocaria a ordem de avaliação `` | `return b - a` chamado com chamadas como argumentos. |
+| `` chamada de `f` na linha L: o argumento é um nome e a expressão de `f` chama funções, que poderiam mudar o nome antes de ele ser lido `` | Um nome como argumento, e a expressão chama uma função. |
+| `` chamada de `f` na linha L: o argumento literal com quebra de linha seria duplicado e mudaria a contagem de linhas `` | Um literal de várias linhas usado duas vezes na expressão. |
+| `duas macros se sobrepõem (a da linha L2 fica dentro da reescrita da linha L1): a de dentro não seria aplicada; separe-as` | Uma chamada dentro de um laço desenrolado por [AW_UNROLL](/obfuscator/macros/attributes/aw-unroll). |
+
+## Veja também
+
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_UNROLL](/obfuscator/macros/attributes/aw-unroll)
+- [Macros](/obfuscator/macros)

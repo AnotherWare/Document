@@ -1,0 +1,188 @@
+---
+title: "AW_LINE"
+description: "Vira o número da linha onde está escrita, contada no arquivo que você enviou."
+order: 20
+---
+
+```luau
+number AW_LINE
+```
+Vira o número da linha onde está escrita, no arquivo que você enviou. Apelidos: `LPH_LINE`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (os quatro aceitam, com o mesmo resultado).
+
+## Argumentos
+
+Nenhum. Escreva o nome sem parênteses.
+
+## Retorno
+
+Um literal numérico: a linha do `AW_LINE` no seu código. Sem ofuscar, o nome vale `nil`.
+
+## Exemplos
+
+### Número da linha nas mensagens de log
+Você quer que cada linha de log diga de onde veio.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function log(msg, line)
+    print("[line " .. line .. "] " .. msg)
+end
+
+log("started", AW_LINE)
+log("finished", AW_LINE)
+```
+```txt output Saída (preset strong)
+[line 5] started
+[line 6] finished
+```
+
+</Tab>
+</Tabs>
+
+### Dentro de uma mensagem de erro
+Você lança seus próprios erros e quer que apontem para o seu código, não para o arquivo ofuscado.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function parsePort(text)
+    local n = tonumber(text)
+    if not n then
+        error("invalid port at line " .. AW_LINE, 0)
+    end
+    return n
+end
+
+print(parsePort("8080"))
+print(pcall(parsePort, "abc"))
+```
+```txt output Saída (preset strong)
+8080
+false	invalid port at line 4
+```
+
+</Tab>
+</Tabs>
+
+### Abaixo de um bloco de atalhos
+O script também roda sem ofuscar, com um bloco de atalhos no topo.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_LINE = 0
+    print("dev build")
+end
+
+print("this is line", AW_LINE)
+```
+```txt output Saída (preset strong)
+this is line	6
+```
+
+</Tab>
+</Tabs>
+
+O bloco de atalhos apagado mantém as quebras de linha, então a contagem continua `6`.
+
+## Bom uso
+
+### Passe como argumento
+
+```luau
+log("started", AW_LINE)
+```
+O valor é a linha onde o nome está escrito, então escreva na chamada e entregue à função auxiliar.
+
+### Deixe o valor do atalho claramente fictício
+
+```luau
+if not AW_OBFUSCATED then
+    AW_LINE = 0
+end
+```
+A linha `0` nunca existe num arquivo, então uma execução sem ofuscar é fácil de distinguir de uma linha real.
+
+## Mau uso
+
+### Esperar a linha de quem chamou
+
+```luau
+local function warn(msg)
+    print("[line " .. AW_LINE .. "] " .. msg)
+end
+
+warn("first")
+warn("second")
+```
+`AW_LINE` é a linha onde está escrita, dentro de `warn`, então as duas chamadas imprimem o mesmo número:
+```txt
+[line 2] first
+[line 2] second
+```
+Correção: receba a linha como parâmetro e passe `AW_LINE` em cada chamada, como no primeiro exemplo.
+
+### Chamar como função
+
+```luau
+print("line", AW_LINE())
+```
+O nome vira um número, e um número seguido de `()` não é Luau válido:
+```txt
+BUILD ERROR
+awve: falha ao analisar o Luau: error occurred while creating ast: unexpected token `(`. (starting from line 1, character 6 and ending on line 1, character 7)
+additional information: expected `)` to close function call
+```
+Correção: `print("line", AW_LINE)`.
+
+### Um local com o mesmo nome em outra parte do arquivo
+
+```luau
+local function report()
+    local AW_LINE = "n/a"
+    return AW_LINE
+end
+
+print("report:", report())
+print("this is line", AW_LINE)
+```
+Uma declaração em qualquer lugar do arquivo torna o nome seu em todo lugar, então a última linha lê uma global não definida:
+```txt
+report:	n/a
+this is line	nil
+```
+Correção: renomeie a sua variável. Nomes que começam com `AW_` e `LPH_` são reservados para macros.
+
+## Regras
+
+- A linha é contada no arquivo que você enviou. O ofuscador nunca muda as linhas de lugar, mesmo quando apaga ou reescreve código acima.
+- Escreva o nome sem parênteses. Vale em qualquer expressão.
+- Um `local AW_LINE` ou uma atribuição a `AW_LINE` em qualquer lugar do arquivo torna o nome seu no arquivo inteiro. A atribuição global num bloco de atalhos apagado não conta.
+
+## Erros
+
+A macro não tem mensagem própria. Estas vêm do uso errado:
+
+| Mensagem | Quando |
+|---|---|
+| `falha ao analisar o Luau: ...` | Escrita como chamada (`AW_LINE()`): o nome vira um número e o resultado não é Luau válido. O resto é o texto do parser: a linha é a do seu arquivo, mas a posição do caractere conta no código depois da troca do nome. |
+| `NAME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | Um nome escrito errado com o prefixo `AW_` ou `LPH_`; `NAME` é o nome que você escreveu. |
+
+## Veja também
+
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [AW_VERSION](/obfuscator/macros/compile-values/aw-version)
+- [Macros](/obfuscator/macros): o bloco de atalhos.
+- [Compatibilidade LPH](/obfuscator/macros/lph-compatibility)

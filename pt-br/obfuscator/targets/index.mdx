@@ -1,0 +1,26 @@
+---
+title: "Alvos"
+description: "Os dialetos de Lua para os quais o ofuscador gera código, e quais estão disponíveis."
+order: 40
+---
+
+Um alvo é o dialeto de Lua em que o seu script está escrito e em que o resultado precisa rodar. O ofuscador lê o script nesse dialeto e gera código que roda no mesmo runtime.
+
+## Valores
+
+| Alvo | Situação | Runtime |
+|---|---|---|
+| [Luau](/obfuscator/targets/luau) | Disponível | Luau |
+| Luau do Roblox | Planejado | Roblox, com as funções internas dele |
+| Lua 5.x | Planejado | Lua 5.1 a 5.4 |
+| LuaJIT | Planejado | LuaJIT |
+
+<Callout type="info" title="Nota">
+Hoje só o Luau está disponível. A API ainda não tem opção de alvo: todo job é Luau. Um alvo planejado não tem página nem exemplos até ser lançado.
+</Callout>
+
+## Como as docs mostram os alvos
+
+- Toda página de macro tem uma tabela `Alvos` com os alvos em que aquela macro funciona.
+- Todo exemplo fica numa aba com o nome do alvo. Um alvo novo ganha a própria aba, com a própria entrada e saída.
+- Os exemplos são execuções reais: a saída na página é o que o script ofuscado imprimiu no runtime daquele alvo.

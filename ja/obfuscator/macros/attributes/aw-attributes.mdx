@@ -1,0 +1,202 @@
+---
+title: "AW_ATTRIBUTES"
+description: "1 つのファイルまたは関数の属性を、最初の文としてまとめます。"
+order: 10
+---
+
+```luau
+void AW_ATTRIBUTES(attribute: attribute call, ...)
+```
+最初の文として書かれたファイルまたは関数の属性をまとめます。エイリアス: `LPH_ATTRIBUTES`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum。
+
+## 引数
+| 引数 | 型 | 説明 |
+|---|---|---|
+| attribute | attribute call | `AW_VM`、`AW_PRESET`、`AW_OPTIMIZE`、`AW_TRANSFORM`、`AW_INLINE`、`AW_UNROLL`、`AW_ERROR_HANDLING` のうち少なくとも 1 つを、括弧付きの引数とともに指定します。 |
+
+## 戻り値
+なし。コンテナは出力から取り除かれ、その行は空行として残るため、行番号はずれません。
+
+## 例
+### ファイル属性と関数属性
+ファイル全体に対する指定は先頭に、特定の関数に対する指定はその本体の先頭に書きます。
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG))
+
+local function total(n)
+    AW_ATTRIBUTES(AW_UNROLL(true))
+    local s = 0
+    for i = 1, 4 do
+        s = s + i * n
+    end
+    return s
+end
+
+print(total(10))
+```
+```txt output Output (preset strong)
+100
+```
+
+</Tab>
+</Tabs>
+
+### shim ブロックの後
+難読化なしでも実行するスクリプトでは、shim ブロックをコンテナの前に置いたままにします。
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_ATTRIBUTES = function() end
+    AW_VM = function() end
+end
+AW_ATTRIBUTES(AW_VM(STRONG))
+
+print("obfuscated:", AW_OBFUSCATED == true)
+```
+```txt output Output (preset strong)
+obfuscated:	true
+```
+
+</Tab>
+</Tabs>
+
+### セミコロン付きの LPH エイリアス
+LPH 向けに書かれたスクリプトは、コンテナ名と末尾の `;` をそのまま使えます。
+<Tabs>
+<Tab value="Luau">
+
+```luau
+LPH_ATTRIBUTES(AW_VM(STRONG));
+
+local t = {}
+for i = 1, 3 do
+    t[#t + 1] = "n" .. i
+end
+print(table.concat(t, ","))
+```
+```txt output Output (preset strong)
+n1,n2,n3
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+### ファイル単位の指定はファイルのコンテナに書く
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG))
+```
+`AW_VM`、`AW_PRESET`、`AW_OPTIMIZE` はビルド全体に影響するため、ファイル先頭のコンテナに書きます。
+
+### スコープごとにコンテナは 1 つ、属性はすべてその中に
+```luau
+local function total(n)
+    AW_ATTRIBUTES(AW_UNROLL(true))
+    -- body
+end
+```
+各属性は、適用したいスコープのコンテナの引数として 1 回だけ書きます。
+
+### shim ブロックはコンテナの前に置く
+```luau
+if not AW_OBFUSCATED then
+    AW_ATTRIBUTES = function() end
+    AW_VM = function() end
+end
+AW_ATTRIBUTES(AW_VM(STRONG))
+```
+このブロックはチェックの前に削除されるため、コンテナは最初の文のままです。shim の名前は、`local` を付けずにグローバルとして代入してください。
+
+## 避けるべき使い方
+### 他のコードの後にコンテナを置く
+```luau
+local x = 1
+AW_ATTRIBUTES(AW_VM(STRONG))
+
+print(x)
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_ATTRIBUTES fora do início de uma função ou do arquivo (regra: só o primeiro statement, `AW_ATTRIBUTES(AW_VM(..), ..)`)
+```
+修正: コンテナをファイルの先頭行、または関数本体の先頭行に移動します。
+
+### 属性を単独で書く
+```luau
+AW_VM(STRONG)
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_VM usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_VM(..))`)
+```
+修正: `AW_ATTRIBUTES(AW_VM(STRONG))` と書きます。
+
+### 同じ属性を 2 回書く
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG), AW_VM(DEFAULT))
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_VM repetido no mesmo AW_ATTRIBUTES (regra: cada atributo uma vez por contêiner)
+```
+修正: 目的のモードを指定した `AW_VM` を 1 つだけ残します。
+
+### 括弧のない属性
+```luau
+AW_ATTRIBUTES(AW_VM)
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ATTRIBUTES: cada argumento deve ser uma chamada de atributo (AW_VM, AW_PRESET, AW_OPTIMIZE, AW_TRANSFORM, AW_INLINE, AW_UNROLL, AW_ERROR_HANDLING)
+```
+修正: 属性に引数を渡し、`AW_ATTRIBUTES(AW_VM(STRONG))` と書きます。
+
+## ルール
+- ファイルまたは関数本体の最初の文であること。この前に置けるのは `if not AW_OBFUSCATED then` の shim ブロックだけです。
+- 末尾の `;` は使えます。
+- 属性は 1 つ以上必要で、同じ属性はコンテナごとに 1 回までです。
+- コンテナの中では、`LPH_ATTRIBUTES` を使う場合でも属性は `AW_` の名前のままです。
+- 関数 (`local function`、`function t.f`、`function t:m`、無名関数) はそれぞれ独立したスコープです。
+- 不正な属性が複数ある場合、ビルドは一度に 1 件ずつエラーを報告します。最初に書かれたものとは限りません。
+- スクリプト内で `AW_ATTRIBUTES` を宣言または代入した場合、その名前はユーザーのものとして扱われ、難読化ツールは手を加えません。
+
+## エラー
+| メッセージ | 発生条件 |
+|---|---|
+| ``AW_ATTRIBUTES fora do início de uma função ou do arquivo (regra: só o primeiro statement, `AW_ATTRIBUTES(AW_VM(..), ..)`)`` | コンテナが最初の文ではない。 |
+| ``AW_ATTRIBUTES usado fora de chamada direta (regra: só como primeiro statement de uma função ou do arquivo, `AW_ATTRIBUTES(AW_VM(..), ..)`)`` | 名前が値として、または `:method` 付きで使われている。 |
+| ``AW_ATTRIBUTES exige ao menos um atributo entre parênteses (`AW_ATTRIBUTES(AW_VM(..), ..)`)`` | コンテナが空、または括弧のない文字列 (`AW_ATTRIBUTES "x"`)。 |
+| `AW_ATTRIBUTES: cada argumento deve ser uma chamada de atributo (AW_VM, AW_PRESET, AW_OPTIMIZE, AW_TRANSFORM, AW_INLINE, AW_UNROLL, AW_ERROR_HANDLING)` | 属性呼び出しではない引数 (`5`、`"x"`、`AW_VM` など)。 |
+| `AW_FOO não é um atributo conhecido de AW_ATTRIBUTES (atributos: AW_VM, AW_PRESET, AW_OPTIMIZE, AW_TRANSFORM, AW_INLINE, AW_UNROLL, AW_ERROR_HANDLING)` | 存在しない属性名 (メッセージ中の名前は変わります)。 |
+| ``AW_VM exige argumentos entre parênteses (`AW_VM(..)`)`` | 括弧が空の属性 (メッセージ中の名前は変わります)。 |
+| `AW_VM repetido no mesmo AW_ATTRIBUTES (regra: cada atributo uma vez por contêiner)` | 1 つのコンテナに同じ属性が 2 回ある。 |
+| ``AW_VM usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_VM(..))`)`` | 属性がコンテナの外に書かれている。 |
+
+<Callout type="info" title="注記">
+`LPH_ATTRIBUTES` と書いた場合、コンテナ名を含むメッセージには `LPH_ATTRIBUTES` と表示されます。API のエラーでは、メッセージの前に `linha N: ` が付きます。
+</Callout>
+
+## 関連項目
+- [Attributes](/obfuscator/macros/attributes)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [AW_PRESET](/obfuscator/macros/attributes/aw-preset)
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [Macros](/obfuscator/macros)

@@ -1,0 +1,79 @@
+---
+title: "Usage"
+description: "月間クォータ、プリペイド残高、価格、台帳を確認します。"
+order: 20
+---
+
+## Endpoints
+
+---
+
+### 使用状況の取得
+
+```txt
+GET /obf/v1/usage   [obf.read]
+```
+当月のクォータ、プリペイド残高、価格、直近の台帳エントリを返します。課金は発生しません。
+
+このルートにリクエストオプションはありません。
+
+レスポンス: `200 OK`。`data` は[Usage](/obfuscator/api/object/object-usage)です。
+
+| Key | 説明 |
+|---|---|
+| `balance_cents` | プリペイドクレジット（セント単位）。 |
+| `quota` | 当月のクォータ。詳しくは[Quota](/obfuscator/api/object/quota)を参照してください。 |
+| `bonus_plan` | 月間ボーナスを付与するプラン（ある場合）。 |
+| `obf_plan` | 難読化プラン。`basico`、`medio`、`top`、または `null`。 |
+| `prices` | プリセットごとの `quota_runs`（クォータからの消費）と `cents`（クレジットでの価格）。 |
+| `size_fee_cents_per_50kb` | 50 KBごとのサイズ料金。クレジットでの支払い時のみ加算されます。 |
+| `obf_plans` | 難読化プランの一覧。`key`、`name`、`monthly_runs`、`max_preset`。 |
+| `ledger` | 直近50件のエントリ（新しい順）。詳しくは[LedgerEntry](/obfuscator/api/object/ledger-entry)を参照してください。 |
+
+| Status | Code | 発生条件 |
+|---|---|---|
+| `401` | none | `Authorization` ヘッダーがない場合（`chave ausente`）。 |
+| `401` | `28000` | キーが誤っている、失効している、または期限切れの場合。 |
+| `403` | `42501` | キーに `obf.read` がない場合。 |
+| `429` | `53400` | キーごとの1分あたりの上限に達した場合。 |
+
+```shell
+curl "https://api.anotherware.net/obf/v1/usage" -H "Authorization: Bearer $AW_KEY"
+```
+
+```json output Response
+{
+  "data": {
+    "balance_cents": 1480,
+    "quota": {
+      "allowance": 30,
+      "used": 30,
+      "remaining": 0,
+      "max_preset": "strong",
+      "resets_at": "2027-01-01T00:00:00"
+    },
+    "bonus_plan": "starter",
+    "obf_plan": "basico",
+    "prices": {
+      "minimum":  { "quota_runs": 1, "cents": 5 },
+      "balanced": { "quota_runs": 1, "cents": 10 },
+      "strong":   { "quota_runs": 1, "cents": 20 },
+      "maximum":  { "quota_runs": 2, "cents": 50 }
+    },
+    "size_fee_cents_per_50kb": 5,
+    "obf_plans": [
+      { "key": "basico", "name": "Básico", "monthly_runs": 25,  "max_preset": "strong" },
+      { "key": "medio",  "name": "Médio",  "monthly_runs": 65,  "max_preset": "maximum" },
+      { "key": "top",    "name": "Top",    "monthly_runs": 200, "max_preset": "maximum" }
+    ],
+    "ledger": [
+      { "kind": "debit", "delta_cents": -20, "delta_runs": 0, "balance_after": 1480, "runs_after": 30,
+        "reason": "API ofuscação strong", "job_id": "b7c6…", "run_id": null, "created_at": "2026-12-10T19:40:02+00:00" }
+    ]
+  }
+}
+```
+
+<Callout type="info" title="注記">
+実際の `ledger` には最大50件の項目が含まれます。例では1件のみ示しています。
+</Callout>

@@ -1,0 +1,174 @@
+---
+title: "課金"
+description: "難読化ごとの支払い方法: 月間クォータが先、次に単体クレジット。"
+order: 30
+---
+
+課金の仕組みは AI アシスタントのサブスクリプションに似ていますが、上限が月単位のみという点が異なります。日単位や週単位の上限はありません。
+
+## 課金の順序
+
+API は難読化のたびに、次の順で判断します。
+
+1. **月間クォータ:** プリセットがプランの対象で、クォータが十分に残っていれば、クォータから差し引きます（`charge.runs`）。
+2. **単体クレジット:** そうでなければ、クレジットから料金を差し引きます（`charge.cents`）。
+3. **拒否:** どちらでも賄えない場合は、何も実行せず、課金もしません。
+
+課金は難読化ツールを呼び出す前に行われます。実行に失敗した場合は、課金が戻ります。
+
+```json
+"charge": { "runs": 1, "cents": 0 }
+```
+
+`runs: 1` はクォータから 1 回分が引かれたことを表します。`cents: 0` は、クレジットからは何も引かれていないことを意味します。
+
+| 状況 | プリセット | 結果 |
+|---|---|---|
+| Basic、25 回中 10 回使用、US$ 0 | `strong` | クォータから: `runs: 1, cents: 0` |
+| Basic、25 回中 25 回使用、US$ 5.00 | `strong` | クレジットから: `runs: 0, cents: 20` |
+| Basic、25 回中 25 回使用、US$ 0 | `strong` | `402`、クレジット不足 |
+| Basic、25 回中 3 回使用、US$ 0 | `maximum` | `403`: Basic の対象は `strong` までで、クレジットもありません |
+| Basic、25 回中 3 回使用、US$ 5.00 | `maximum` | クレジットから: `runs: 0, cents: 50` |
+| Medium、65 回中 64 回使用、US$ 0 | `maximum` | `402`: `maximum` には 2 必要ですが、残りは 1 です |
+| サブスクリプションなし、US$ 1.00 | `balanced` | クレジットから: `runs: 0, cents: 10` |
+
+拒否されると次のようになります（Basic、25 回中 3 回使用、クレジットなしで `maximum` を指定した場合）。課金はされていません。対象のプリセット（`strong` 以下）を使うか、クレジットを追加してください。
+
+```json
+{ "error": "preset not in plan", "code": "AW403" }
+```
+
+## プランとクォータ
+
+クォータは、月ごとの難読化回数です。
+
+| プラン | 月あたりの難読化回数 | クォータが対象とする最も強いプリセット |
+|---|---|---|
+| Basic | 25 | `strong` |
+| Medium | 65 | `maximum` |
+| Top | 200 | `maximum` |
+
+AnotherWare の他プラン契約者向けの月間ボーナスは次のとおりです。
+
+| プラン | 月あたりの難読化回数 | クォータが対象とする最も強いプリセット |
+|---|---|---|
+| Starter | 5 | `strong` |
+| Pro | 10 | `strong` |
+| Elite | 20 | `strong` |
+
+2 つの付与元は合算されます。対象となる最も強いプリセットは、両者のうち高いほうです。
+
+- 難読化 1 回につきクォータを 1 消費します。`maximum` プリセットは 2 消費します。
+- クォータは毎月 1 日の 0 時（UTC）にリセットされます（`quota.resets_at`）。残りは繰り越されません。
+- クォータが対象とするのは、対象の最も強いプリセット（`quota.max_preset`）までのプリセットだけです。
+
+Basic（25）と Starter ボーナス（5）を持つアカウントは、月に 30 回の難読化を行えます。対象となる最も強いプリセットは `strong` です。
+
+```json
+"quota": {
+  "allowance": 30,
+  "used": 12,
+  "remaining": 18,
+  "max_preset": "strong",
+  "resets_at": "2027-01-01T00:00:00"
+}
+```
+
+[Quota](/obfuscator/api/object/quota)を参照してください。
+
+<Callout type="info" title="注記">
+現時点では、サブスクリプションと単体クレジットは AnotherWare チームが付与します。サポートまでご連絡ください。
+</Callout>
+
+## 単体クレジット
+
+単体クレジットはアカウントの残高です。US$ 1 を追加すると、US$ 1 分を利用できます。有効期限はなく、プランの対象外のプリセットを含め、どのプリセットにも使えます。API の金額は米セント単位です（`1500` は US$ 15.00）。
+
+| プリセット | 料金 |
+|---|---|
+| `minimum` | US$ 0.05 |
+| `balanced` | US$ 0.10 |
+| `strong` | US$ 0.20 |
+| `maximum` | US$ 0.50 |
+
+**サイズ料金。** 送信したコードが 50 KB に達するごと（切り捨て）に US$ 0.05 が加算されます。ここでの 1 KB は 1024 バイトで、50 KB は 51 200 バイトです。サイズ料金は単体クレジットで支払う場合のみ適用され、クォータの場合はサイズを考慮しません。計算式（単位はセント）は次のとおりです。
+
+```txt
+price = preset_price + floor(script_bytes / 51200) * 5
+```
+
+| スクリプト | プリセット | 計算 | 料金 |
+|---|---|---|---|
+| 8 KB | `strong` | 20 + 0 x 5 | US$ 0.20 |
+| 50 KB（51 200 バイト） | `strong` | 20 + 1 x 5 | US$ 0.25 |
+| 120 KB | `balanced` | 10 + 2 x 5 | US$ 0.20 |
+| 300 KB | `maximum` | 50 + 6 x 5 | US$ 0.80 |
+
+51 199 バイトのスクリプトはまだ 50 KB に達していないため、サイズ料金はかかりません。現時点では、クレジットは AnotherWare チームが付与します。サポートまでご連絡ください。金額は支払いの確認後に一度だけ加算され、台帳には `adjust` として記録されます。
+
+## 返金
+
+API は難読化ツールを呼び出す前に課金し、実行に失敗した場合は返金します。
+
+| 状況 | 結果 |
+|---|---|
+| 構文エラー、タイムアウト、難読化ツールの停止、結果が大きすぎる場合 | 課金は直ちに戻ります。レスポンスに `"refunded": true` が含まれます。 |
+| ジョブが停止した場合（例: 処理の途中で難読化ツールとの接続が切れた） | 3 分後にジョブが `timeout` エラーで `failed` になり、課金が戻ります。 |
+
+- 停止したジョブは、次に `POST /obf/v1/jobs` または `GET /obf/v1/jobs/ID` を呼び出したときに返金されます。
+- クォータの返金は、同じ月のうちに限り戻ります。金額の返金は常に戻ります。
+- すべての課金と返金が台帳に記録されます。
+
+構文エラーによる `422` レスポンスの例です。
+
+```json
+{
+  "error": "falha ao analisar o Luau: error occurred while creating ast: unexpected token `(`. (starting from line 3, character 8 and ending on line 3, character 9)\nadditional information: expected `)` to close function call",
+  "job_id": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
+  "status": "failed",
+  "refunded": true
+}
+```
+
+台帳には、同じ `job_id` の `refund` が記録されます。返金が見当たらない場合は、[Usage](/obfuscator/api/category/usage) の `ledger` を確認してください。そこにもない場合は、`job_id` を添えてサポートまでご連絡ください。
+
+## 台帳
+
+台帳（`ledger`）は `GET /obf/v1/usage` で取得でき、直近 50 件の履歴が新しい順に並びます。すべてのフィールドは [Ledger entry](/obfuscator/api/object/ledger-entry)にあります。
+
+| `kind` | 内容 |
+|---|---|
+| `quota` | クォータで支払った難読化（`delta_runs` が正の値）。 |
+| `debit` | クレジットで支払った難読化（`delta_cents` が負の値）。 |
+| `refund` | 失敗した難読化の返金（`delta_cents` が正の値、または `delta_runs` が負の値）。 |
+| `adjust` | チームによるクレジットの追加または修正。 |
+
+クォータで支払った場合:
+
+```json
+{ "kind": "quota", "delta_cents": 0, "delta_runs": 1, "balance_after": 1500, "runs_after": 30,
+  "reason": "API ofuscação strong", "job_id": "1f2e…", "run_id": null, "created_at": "2026-12-10T19:31:09+00:00" }
+```
+
+クレジットで支払った場合:
+
+```json
+{ "kind": "debit", "delta_cents": -20, "delta_runs": 0, "balance_after": 1480, "runs_after": 30,
+  "reason": "API ofuscação strong", "job_id": "9d8e…", "run_id": null, "created_at": "2026-12-10T19:35:40+00:00" }
+```
+
+ジョブが失敗したため、上記のクレジットが返金された場合:
+
+```json
+{ "kind": "refund", "delta_cents": 20, "delta_runs": 0, "balance_after": 1500, "runs_after": 30,
+  "reason": "estorno: falha ao analisar o Luau: …", "job_id": "9d8e…", "run_id": null, "created_at": "2026-12-10T19:35:41+00:00" }
+```
+
+チームがクレジットを追加した場合:
+
+```json
+{ "kind": "adjust", "delta_cents": 1500, "delta_runs": 0, "balance_after": 1500, "runs_after": 29,
+  "reason": "Crédito avulso", "job_id": null, "run_id": null, "created_at": "2026-12-01T12:00:00+00:00" }
+```
+
+送信前に料金を計算するには、[料金プレビュー](/obfuscator/recipes/price-preview)を参照してください。次へ: [プリセット](/obfuscator/getting-started/presets)。

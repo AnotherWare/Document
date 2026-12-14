@@ -1,0 +1,188 @@
+---
+title: "AW_LINE"
+description: "書かれている場所の行番号(送信したファイル内で数えた値)に置き換えられます。"
+order: 20
+---
+
+```luau
+number AW_LINE
+```
+送信したファイル内で、この名前が書かれている行の番号に置き換えられます。エイリアス: `LPH_LINE`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum(4 つすべてで使用でき、結果も同じです)。
+
+## 引数
+
+なし。名前は括弧を付けずに書きます。
+
+## 戻り値
+
+数値リテラルです。ソース内の `AW_LINE` トークンがある行の番号になります。難読化しない場合、この名前は `nil` です。
+
+## 使用例
+
+### ログメッセージの行番号
+各ログ行に、どこから出力されたかを表示したい場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function log(msg, line)
+    print("[line " .. line .. "] " .. msg)
+end
+
+log("started", AW_LINE)
+log("finished", AW_LINE)
+```
+```txt output Output (preset strong)
+[line 5] started
+[line 6] finished
+```
+
+</Tab>
+</Tabs>
+
+### エラーメッセージの中で
+独自のエラーを発生させるときに、難読化後のファイルではなく、元のソースの位置を示したい場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function parsePort(text)
+    local n = tonumber(text)
+    if not n then
+        error("invalid port at line " .. AW_LINE, 0)
+    end
+    return n
+end
+
+print(parsePort("8080"))
+print(pcall(parsePort, "abc"))
+```
+```txt output Output (preset strong)
+8080
+false	invalid port at line 4
+```
+
+</Tab>
+</Tabs>
+
+### shim ブロックの下で
+同じスクリプトを、ファイルの先頭にshim ブロックを置いて難読化せずに実行する場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_LINE = 0
+    print("dev build")
+end
+
+print("this is line", AW_LINE)
+```
+```txt output Output (preset strong)
+this is line	6
+```
+
+</Tab>
+</Tabs>
+
+削除されたshim ブロックも改行は残るため、行数は `6` のままです。
+
+## 推奨される使い方
+
+### 引数として渡す
+
+```luau
+log("started", AW_LINE)
+```
+値は名前が書かれた行の番号です。そのため、呼び出し側に書き、ヘルパー関数に渡してください。
+
+### shim の値は明らかに偽の値にする
+
+```luau
+if not AW_OBFUSCATED then
+    AW_LINE = 0
+end
+```
+行番号 `0` はファイル内に存在しないため、難読化していない実行と実際の行番号を簡単に見分けられます。
+
+## 避けるべき使い方
+
+### 呼び出し元の行番号を期待する
+
+```luau
+local function warn(msg)
+    print("[line " .. AW_LINE .. "] " .. msg)
+end
+
+warn("first")
+warn("second")
+```
+`AW_LINE` は書かれている場所である `warn` の内部の行番号になるため、どちらの呼び出しでも同じ番号が表示されます。
+```txt
+[line 2] first
+[line 2] second
+```
+修正方法: 行番号をパラメータとして受け取り、最初の例のように呼び出しごとに `AW_LINE` を渡してください。
+
+### 呼び出し形式で書く
+
+```luau
+print("line", AW_LINE())
+```
+名前は数値に置き換えられ、数値の後ろに `()` を付けた形は有効な Luau ではありません。
+```txt
+BUILD ERROR
+awve: falha ao analisar o Luau: error occurred while creating ast: unexpected token `(`. (starting from line 1, character 6 and ending on line 1, character 7)
+additional information: expected `)` to close function call
+```
+修正方法: `print("line", AW_LINE)` と書いてください。
+
+### ファイル内の別の場所に同名の local がある
+
+```luau
+local function report()
+    local AW_LINE = "n/a"
+    return AW_LINE
+end
+
+print("report:", report())
+print("this is line", AW_LINE)
+```
+ファイル内のどこかで宣言すると、その名前はファイル全体でユーザーのものになります。そのため、最後の行は未設定のグローバルを読み取ります。
+```txt
+report:	n/a
+this is line	nil
+```
+修正方法: 変数名を変更してください。`AW_` と `LPH_` で始まる名前はマクロ用に予約されています。
+
+## ルール
+
+- 行番号は、送信したファイル内で数えられます。上にあるコードを削除したり書き換えたりしても、難読化ツールが行をずらすことはありません。
+- 名前は括弧を付けずに書きます。どの式の中でも使えます。
+- ファイル内のどこかに `local AW_LINE` や `AW_LINE` への代入があると、その名前はファイル全体でユーザーのものになります。削除されるshim ブロック内のグローバル代入は数に入りません。
+
+## エラー
+
+このマクロ固有のメッセージはありません。次のメッセージは、誤った使い方をした場合に発生します。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| `falha ao analisar o Luau: ...` | 呼び出し形式(`AW_LINE()`)で書いた場合。名前が数値に置き換えられ、結果が有効な Luau になりません。続く部分はパーサーのメッセージです。行番号はユーザーのファイルのものですが、文字位置は名前が置き換えられた後のコードで数えられます。 |
+| `NAME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | `AW_` または `LPH_` プレフィックスの名前を綴り間違えた場合。`NAME` は書いた名前です。 |
+
+## 関連項目
+
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [AW_VERSION](/obfuscator/macros/compile-values/aw-version)
+- [マクロ](/obfuscator/macros): shim ブロック。
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)

@@ -1,0 +1,70 @@
+---
+title: "APIリファレンス"
+description: "ベースURL、認可ヘッダー、レスポンスエンベロープ、API各ページの一覧です。"
+order: 30
+---
+
+難読化APIのすべてのルートと、そのオブジェクトおよび列挙型をまとめています。
+
+## Base URL
+
+```txt
+https://api.anotherware.net/obf/v1
+```
+
+現在のバージョンは `v1` です。それ以外のバージョンを指定すると、`404` と `versão desconhecida` が返ります。
+
+## Authorization
+
+```txt
+Authorization: Bearer awo_...
+```
+
+すべてのリクエストでAPIキーを送信してください。`POST` では `Content-Type: application/json` も送信します。詳しくは[認証](/obfuscator/getting-started/authentication)を参照してください。
+
+## レスポンスエンベロープ
+
+リクエストとレスポンスはUTF-8のJSONです。成功時のレスポンスは `data` に格納されます。
+
+```json
+{ "data": { "...": "..." } }
+```
+
+エラー時のレスポンスには `error`（メッセージ）が含まれ、該当する場合は `code`（固定のコード）も含まれます。
+
+```json
+{ "error": "missing scope obf.write", "code": "42501" }
+```
+
+- 日付はタイムゾーン付きのISO 8601形式です。例: `2026-12-10T18:02:11.482+00:00`
+- 金額は米ドルのセント単位です。`1500` は US$ 15.00 を表します。
+
+<Callout type="info" title="注記">
+判断にはHTTPステータスと `code` を使用してください。`error` のテキストは変更される可能性があるため、依存しないでください。
+</Callout>
+
+## カテゴリ
+
+<Cards>
+  <Card title="Jobs" href="/obfuscator/api/category/jobs" description="ジョブの作成、ジョブの取得、結果の取得" />
+  <Card title="Usage" href="/obfuscator/api/category/usage" description="クォータ、残高、価格、台帳" />
+</Cards>
+
+## オブジェクト
+
+<Cards>
+  <Card title="Job" href="/obfuscator/api/object/job" description="ジョブとその状態" />
+  <Card title="Quota" href="/obfuscator/api/object/quota" description="月間クォータ" />
+  <Card title="LedgerEntry" href="/obfuscator/api/object/ledger-entry" description="台帳の1件の増減記録" />
+  <Card title="Usage" href="/obfuscator/api/object/object-usage" description="GET /usage のデータ" />
+  <Card title="Error" href="/obfuscator/api/object/error" description="エラーレスポンスの形式" />
+</Cards>
+
+## 列挙型
+
+<Cards>
+  <Card title="Preset" href="/obfuscator/api/enum/preset" description="4段階の保護レベル" />
+  <Card title="JobStatus" href="/obfuscator/api/enum/job-status" description="ジョブの状態" />
+  <Card title="ErrorCode" href="/obfuscator/api/enum/error-code" description="すべてのステータスとコード" />
+  <Card title="Scope" href="/obfuscator/api/enum/scope" description="キーの2つの権限" />
+</Cards>

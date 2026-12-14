@@ -1,0 +1,79 @@
+---
+title: "Uso"
+description: "Sua cota mensal, saldo avulso, preços e extrato."
+order: 20
+---
+
+## Endpoints
+
+---
+
+### Consultar o uso
+
+```txt
+GET /obf/v1/usage   [obf.read]
+```
+Devolve a cota do mês, o saldo avulso, os preços e os últimos movimentos do extrato. Não cobra.
+
+Esta rota não tem opções de requisição.
+
+Resposta: `200 OK`. `data` é um [Uso](/obfuscator/api/object/object-usage).
+
+| Chave | Descrição |
+|---|---|
+| `balance_cents` | Crédito avulso, em centavos. |
+| `quota` | A cota do mês. Veja [Cota](/obfuscator/api/object/quota). |
+| `bonus_plan` | Seu plano que dá o bônus mensal, se houver. |
+| `obf_plan` | Seu plano do ofuscador: `basico`, `medio`, `top` ou `null`. |
+| `prices` | Por preset: `quota_runs` (gasto da cota) e `cents` (preço no crédito). |
+| `size_fee_cents_per_50kb` | Taxa de tamanho a cada 50 KB completos, só no crédito. |
+| `obf_plans` | Os planos do ofuscador: `key`, `name`, `monthly_runs` e `max_preset`. |
+| `ledger` | Os últimos 50 movimentos, do mais novo para o mais antigo. Veja [LedgerEntry](/obfuscator/api/object/ledger-entry). |
+
+| Status | Código | Quando |
+|---|---|---|
+| `401` | sem code | Sem cabeçalho `Authorization` (`chave ausente`). |
+| `401` | `28000` | Chave errada, revogada ou vencida. |
+| `403` | `42501` | A chave não tem `obf.read`. |
+| `429` | `53400` | Limite por minuto da chave. |
+
+```shell
+curl "https://api.anotherware.net/obf/v1/usage" -H "Authorization: Bearer $AW_KEY"
+```
+
+```json output Resposta
+{
+  "data": {
+    "balance_cents": 1480,
+    "quota": {
+      "allowance": 30,
+      "used": 30,
+      "remaining": 0,
+      "max_preset": "strong",
+      "resets_at": "2027-01-01T00:00:00"
+    },
+    "bonus_plan": "starter",
+    "obf_plan": "basico",
+    "prices": {
+      "minimum":  { "quota_runs": 1, "cents": 5 },
+      "balanced": { "quota_runs": 1, "cents": 10 },
+      "strong":   { "quota_runs": 1, "cents": 20 },
+      "maximum":  { "quota_runs": 2, "cents": 50 }
+    },
+    "size_fee_cents_per_50kb": 5,
+    "obf_plans": [
+      { "key": "basico", "name": "Básico", "monthly_runs": 25,  "max_preset": "strong" },
+      { "key": "medio",  "name": "Médio",  "monthly_runs": 65,  "max_preset": "maximum" },
+      { "key": "top",    "name": "Top",    "monthly_runs": 200, "max_preset": "maximum" }
+    ],
+    "ledger": [
+      { "kind": "debit", "delta_cents": -20, "delta_runs": 0, "balance_after": 1480, "runs_after": 30,
+        "reason": "API ofuscação strong", "job_id": "b7c6…", "run_id": null, "created_at": "2026-12-10T19:40:02+00:00" }
+    ]
+  }
+}
+```
+
+<Callout type="info" title="Nota">
+O `ledger` real traz até 50 itens. O exemplo mostra um.
+</Callout>

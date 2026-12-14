@@ -1,0 +1,217 @@
+---
+title: "AW_OPAQUE"
+description: "出力側で実行時に計算される true または false です。コードを読んでも値が分かりません。"
+order: 20
+---
+
+```luau
+boolean AW_OPAQUE(value: true | false)
+```
+`value` を返します。値は、それを示さない式によって実行時に計算されます。別名: `LPH_OPAQUE`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum (4 つすべてで使え、結果も同じです)。
+
+## 引数
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| value | `true` または `false` のリテラル | 呼び出しが常に返す値です。 |
+
+## 戻り値
+
+`value` です。出力では、呼び出しがその場で作られる小さなテーブルの長さに対する算術テストに置き換えられ、そのテストは常に `value` になります。式は、ファイル内での呼び出しの位置から選ばれるため、場所が違う呼び出しは異なる見た目になります。難読化しない状態では、この名前は `nil` です。[マクロ](/obfuscator/macros)にある shim を追加してください。
+
+## 例
+
+### どの分岐が実行されるかを隠す
+条件は常に同じですが、出力を読む人にはどちらに進むのか分かりません。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function checkLicense(key)
+    if AW_OPAQUE(true) then
+        return #key == 8
+    else
+        return false -- never runs, but a reader cannot tell from the code
+    end
+end
+
+if AW_OPAQUE(false) then
+    print("never printed")
+end
+
+print(checkLicense("ABCD1234"), checkLicense("x"))
+```
+```txt output 出力 (プリセット strong)
+true	false
+```
+
+</Tab>
+</Tabs>
+
+### ループと式の中で使う
+このマクロは、`while`、`and`/`or`、`not` など、どの式の位置でも使えます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local n = 0
+while AW_OPAQUE(true) do
+    n = n + 1
+    if n == 3 then break end
+end
+
+local function pick(x)
+    return AW_OPAQUE(true) and x or "fallback"
+end
+
+print(n, pick("value"), not AW_OPAQUE(false))
+```
+```txt output 出力 (プリセット strong)
+3	value	true
+```
+
+</Tab>
+</Tabs>
+
+### 両方の分岐で AW_ENCSTR を使う
+文字列は暗号化され、条件からはどちらが出力されるのか分かりません。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if AW_OPAQUE(true) then
+    print(AW_ENCSTR("real branch"))
+else
+    print(AW_ENCSTR("decoy branch"))
+end
+```
+```txt output 出力 (プリセット strong)
+real branch
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+
+### デコイコードを守る
+
+```luau
+if AW_OPAQUE(false) then
+    print("never printed")
+end
+```
+実行されない分岐は出力に残り、到達可能であるように見えます。単純な `if false then` では、実行されないことが一目で分かってしまいます。
+
+### 難読化しない実行のために shim を残す
+
+```luau
+if not AW_OBFUSCATED then
+    AW_OPAQUE = function(value) return value end
+end
+
+if AW_OPAQUE(true) then
+    print("same result with or without obfuscation")
+end
+```
+shim はリテラルを返すため、スクリプトは難読化前でも同じように動作します。shim のブロックはビルド時に削除されます。
+
+## 避けるべき使い方
+
+### 引数に変数を使う
+
+```luau
+local enabled = true
+
+if AW_OPAQUE(enabled) then
+    print("on")
+end
+```
+```txt output ビルドエラー
+BUILD ERROR
+awve: linha 3: AW_OPAQUE exige exatamente um argumento literal `true` ou `false` (regra: `AW_OPAQUE(true)` ou `AW_OPAQUE(false)`)
+```
+修正: 値は、コードを書く時点で分かっている必要があります。実行時にしか分からない値には、`if enabled then` と書いてください。
+
+### 呼び出しだけの行
+
+```luau
+print("start")
+AW_OPAQUE(true)
+print("end")
+```
+```txt output ビルドエラー
+BUILD ERROR
+awve: linha 2: AW_OPAQUE usado como instrução (regra: só como expressão, `if AW_OPAQUE(true) then`)
+```
+修正: 条件または値として使うか、その行を削除してください。
+
+### 結果に対するメソッド呼び出し
+
+```luau
+print(AW_OPAQUE(true):upper())
+```
+```txt output ビルドエラー
+BUILD ERROR
+awve: linha 1: AW_OPAQUE(..) devolve um booleano e não aceita sufixo depois da chamada (regra: só `AW_OPAQUE(true)` ou `AW_OPAQUE(false)`)
+```
+修正: 先に変換します。`tostring(AW_OPAQUE(true)):upper()` です。
+
+### AW_ENCFUNC の関数の内側
+
+```luau
+local f = AW_ENCFUNC(function()
+    if AW_OPAQUE(true) then
+        return "inside"
+    end
+    return "never"
+end, "build-key", "build-key")
+
+print(f())
+```
+```txt output ビルドエラー
+BUILD ERROR
+awve: linha 1: AW_ENCFUNC contém a macro AW_OPAQUE: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)
+```
+修正: `AW_OPAQUE` は、暗号化された関数の外に置いてください。
+
+## ルール
+
+- 引数はちょうど 1 つで、裸のリテラル `true` または `false` です。変数、括弧で囲んだ `(true)`、数値、文字列、テーブル、2 つの引数は、ビルドエラーになります。
+- 式としてのみ使えます。呼び出しだけの行は、ビルドエラーです。
+- 呼び出しの後に何も続けられません。`AW_OPAQUE(true).x` や `AW_OPAQUE(true):m()` は、ビルドエラーです。
+- 生成される式はグローバルを読まず、エラーを発生させません。
+- これは定数ではなく式です。評価のたびにテーブルが作られ、再計算されます。
+- 複数行にまたがる呼び出しでも、後続の各行は元の行位置のまま保たれます。
+- スクリプトのどこかで `AW_OPAQUE` を宣言または代入すると、その名前はファイル全体でユーザー自身のものになります。削除される shim ブロック内の代入は数えられません。
+- [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc) の関数の内側では使えません。
+
+## エラー
+
+エンジンは、各メッセージの前に `linha N:` (ファイル内の行) を付けます。`LPH_OPAQUE` を使った場合、メッセージには `LPH_OPAQUE` と表示されます。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| ``AW_OPAQUE exige exatamente um argumento literal `true` ou `false` (regra: `AW_OPAQUE(true)` ou `AW_OPAQUE(false)`)`` | 引数が、ちょうど 1 つの裸の `true` または `false` ではない、または呼び出しに括弧がありません (`AW_OPAQUE "true"`、`AW_OPAQUE{}`)。 |
+| ``AW_OPAQUE usado como instrução (regra: só como expressão, `if AW_OPAQUE(true) then`)`` | 呼び出しが単独の文として書かれています。 |
+| ``AW_OPAQUE(..) devolve um booleano e não aceita sufixo depois da chamada (regra: só `AW_OPAQUE(true)` ou `AW_OPAQUE(false)`)`` | 呼び出しの後に、別の呼び出しやメソッド呼び出しが続いています (`AW_OPAQUE(true):x()`、`AW_OPAQUE(true)()`)。 |
+| ``AW_OPAQUE usado fora de chamada direta (regra: só `AW_OPAQUE(true)` ou `AW_OPAQUE(false)`)`` | 名前が値として読み取られている (`local f = AW_OPAQUE`)、またはインデックスが付いています (`AW_OPAQUE(true).x`、`AW_OPAQUE:x()`)。 |
+| ``AW_ENCFUNC contém a macro AW_OPAQUE: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)`` | 呼び出しが `AW_ENCFUNC` の関数の内側にあります。 |
+
+## 関連項目
+
+- [AW_ASSUME](/obfuscator/macros/compiler-control/aw-assume)
+- [AW_REWRITE](/obfuscator/macros/compiler-control/aw-rewrite)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [マクロ](/obfuscator/macros): shim ブロック。
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)

@@ -1,0 +1,259 @@
+---
+title: "AW_VIRTUALIZE"
+description: "関数を必ず仮想マシン内で実行させます。実現できない場合はビルドが失敗します。"
+order: 10
+---
+
+```luau
+function AW_VIRTUALIZE(f: function literal)
+```
+`f` を返します。この関数は必ず VM 内で実行されます。難読化ツールが仮想化できない場合は、行番号と理由を示してビルドが失敗します。`LPH_*` の別名はありません。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット `minimum`、`balanced`、`strong`、`maximum` のすべてで使えます。
+
+## 引数
+| 引数 | 型 | 説明 |
+|---|---|---|
+| f | function literal | その場に書かれた `function ... end` です。 |
+
+## 戻り値
+関数 `f` そのものです。値を使ってください。変数に代入する、return する、またはすぐに呼び出します。
+
+## 例
+
+### VM 内に残す関数を指定する
+読みやすい Luau のまま配布したくないロジックを持つ関数を書く場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local sum = AW_VIRTUALIZE(function(n, ...)
+    local s = 0
+    for i = 1, n do
+        s = s + (i * i) % 86311
+    end
+    return s, select("#", ...)
+end)
+
+print(sum(100, 1, 2))
+```
+```txt output 出力 (プリセット strong)
+338350	2
+```
+
+</Tab>
+</Tabs>
+
+数値 `86311` は、4 つのどのプリセットでも出力テキストに現れません。
+
+### 式の中で呼び出す
+関数を 1 回しか使わない場合は、マクロの直後でそのまま呼び出せます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local double = AW_VIRTUALIZE(function(x) return x * 2 end)(21)
+print(double)
+print(AW_VIRTUALIZE(function(a, b) return a .. b end)("ab", "cd"))
+```
+```txt output 出力 (プリセット strong)
+42
+abcd
+```
+
+</Tab>
+</Tabs>
+
+### ファイルがフォールバックしても関数を VM 内に保つ
+スクリプトがレベル付きの `getfenv` を使うと、ファイル全体を VM で実行できなくなり、難読化ツールは関数ごとに仮想化します。マークした関数は、この場合も仮想化されます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+-- getfenv with a level: the file can no longer run whole in the VM
+local function callerEnv()
+    return getfenv(2)
+end
+
+local check = AW_VIRTUALIZE(function(key)
+    return key % 86311 + 1
+end)
+
+print(check(5), type(callerEnv()))
+```
+```txt output 出力 (プリセット strong)
+6	table
+```
+
+</Tab>
+</Tabs>
+
+### 実行回数の多い内側のループには AW_NO_VIRTUALIZE を組み合わせる
+外側のロジックは VM 内に残し、負荷の高いループだけを通常の Luau として実行します。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local run = AW_VIRTUALIZE(function(n)
+    local hot = AW_NO_VIRTUALIZE(function(k)
+        local s = 0
+        for i = 1, k do s = s + i end
+        return s
+    end)
+    return "total " .. hot(n)
+end)
+
+print(run(1000))
+```
+```txt output 出力 (プリセット strong)
+total 500500
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+
+### 機密性の高い関数のガードとして使う
+```luau
+local check = AW_VIRTUALIZE(function(key)
+    return key % 86311 + 1
+end)
+```
+ファイル全体が VM で実行されている間は、このマクロは何も変えません。後の編集でファイルがフォールバックするようになった場合 (`getfenv` のレベル指定や `setfenv` など) は、この関数が読み取り可能な Luau のまま出荷されるのではなく、ビルドが失敗します。
+
+### 値はパラメーターとして渡す
+```luau
+local limit = 10
+local clamp = AW_VIRTUALIZE(function(v, max)
+    return math.min(v, max)
+end)
+print(clamp(50, limit))
+```
+ファイルが関数ごとに仮想化される場合、周囲のコードのローカル変数を読み取るマーク付き関数は VM に入れられません。パラメーターなら常に動作します。
+
+### ネイティブコードは外側ではなく内側に置く
+```luau
+local run = AW_VIRTUALIZE(function(n)
+    local hot = AW_NO_VIRTUALIZE(function(k) return k * 2 end)
+    return hot(n)
+end)
+print(run(21))
+```
+`AW_VIRTUALIZE` の内側に `AW_NO_VIRTUALIZE` を置くことはできます。逆はエラーになります。
+
+## 避けるべき使い方
+
+### 文として呼び出す
+```luau
+AW_VIRTUALIZE(function()
+    print("hi")
+end)
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: linha 1: AW_VIRTUALIZE usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)
+```
+修正: 値を保持して呼び出します。
+```luau
+local hello = AW_VIRTUALIZE(function()
+    print("hi")
+end)
+hello()
+```
+
+### スクリプトのどこかで setfenv に触れている
+```luau
+local sandbox = setfenv
+local secret = AW_VIRTUALIZE(function() return 42 end)
+print(secret())
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: AW_VIRTUALIZE: a função da linha 2 não pôde ser virtualizada: Setfenv
+```
+修正: `setfenv` への言及をすべて削除します。スクリプトに `setfenv` があると、何も仮想化されません。
+
+### ファイルがフォールバックした後に外側のローカル変数を読む
+```luau
+local function callerEnv() return getfenv(2) end
+local limit = 10
+local clamp = AW_VIRTUALIZE(function(v)
+    return math.min(v, limit)
+end)
+print(clamp(50))
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: AW_VIRTUALIZE: a função da linha 3 não pôde ser virtualizada: CapturesLocal
+```
+修正: `limit` をパラメーターとして渡します。このバージョンは `10` を出力します。
+```luau
+local function callerEnv() return getfenv(2) end
+local limit = 10
+local clamp = AW_VIRTUALIZE(function(v, max)
+    return math.min(v, max)
+end)
+print(clamp(50, limit))
+```
+
+### AW_NO_VIRTUALIZE の中に入れる
+```luau
+local f = AW_NO_VIRTUALIZE(function()
+    return AW_VIRTUALIZE(function() return 1 end)()
+end)
+print(f())
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: linha 2: AW_VIRTUALIZE não pode ficar dentro de AW_NO_VIRTUALIZE (regra: a função nativa fica no texto do output, fora da VM)
+```
+修正: ネイティブ関数は出力にテキストとして残るため、VM を要求するマクロを中に含められません。ネストを逆にして、[推奨される使い方](#推奨される使い方)のように `AW_VIRTUALIZE` の内側に `AW_NO_VIRTUALIZE` を置いてください。
+
+## ルール
+- 引数は、その場に書かれた 1 つの関数リテラルです。`AW_VIRTUALIZE(print)` はエラーになります。
+- 呼び出しの値は必ず使う必要があります。1 行だけの呼び出しはエラーです。すぐに呼び出す場合 (`AW_VIRTUALIZE(function() end)()`) も同様です。
+- VM を含むビルドが必要です。4 つのプリセットはすべて VM を含みます。ファイル全体への `AW_ATTRIBUTES(AW_VM(NONE))` を指定するとエラーになります。
+- `AW_NO_VIRTUALIZE` とその別名 (`LPH_NO_VIRTUALIZE`、`LPH_JIT`、`LPH_JIT_MAX`) の中には置けません。
+- スクリプトが `setfenv` に言及している場合、関数が `getfenv()`、`getfenv(0)`、`getfenv(1)` 以外の形で `getfenv` を使う場合、またはファイルが関数ごとの仮想化にフォールバックして関数が周囲のコードのローカル変数を読む場合、ビルドが失敗します。
+- スクリプトが `AW_VIRTUALIZE` という名前で宣言または代入したローカル変数、関数、グローバル変数は、マクロではなくユーザー自身のものとして扱われます。
+
+## エラー
+ほとんどのメッセージは、呼び出しの行を示す `linha N:` で始まります。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| ``AW_VIRTUALIZE exige exatamente uma função literal como argumento: `AW_VIRTUALIZE(function ... end)` `` | 引数が 1 つの関数リテラルではありません (`print`、引数なし、2 つの引数、文字列、テーブル)。 |
+| `AW_VIRTUALIZE usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)` | 呼び出しが 1 行だけで書かれています。 |
+| `AW_VIRTUALIZE exige um modo com VM: sem ela a função ficaria nativa, no texto do output` | ビルドに VM がありません。たとえば `AW_ATTRIBUTES(AW_VM(NONE))` を指定した場合です。 |
+| `AW_VIRTUALIZE não pode ficar dentro de AW_NO_VIRTUALIZE (regra: a função nativa fica no texto do output, fora da VM)` | ネイティブ関数の内側にあります。メッセージには、実際に書いた別名 (`LPH_JIT` など) が表示されます。 |
+| `AW_VIRTUALIZE: a função da linha N não pôde ser virtualizada: REASON` | 難読化ツールが関数を VM に入れられませんでした。`N` は `function` の行です。 |
+| `AW_VIRTUALIZE não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | 名前が値として使われています (`local v = AW_VIRTUALIZE`、`AW_VIRTUALIZE.x`、または呼び出しの後の `.x`)。 |
+
+`REASON` は次のいずれかです。
+
+| 理由 | 発生する場合 |
+|---|---|
+| `Setfenv` | スクリプトが `setfenv` に言及しています。 |
+| `Getfenv` | 関数が `getfenv()`、`getfenv(0)`、`getfenv(1)` 以外の形で `getfenv` を使っています。より高いレベル、関数または変数の引数、値としての `getfenv`、文字列 `"getfenv"` が該当します。 |
+| `CapturesLocal` | ファイルが関数ごとに仮想化されていて、関数が周囲のコードのローカル変数を読んでいます。 |
+| `Unsupported` | 関数が VM でモデル化されていない構文を使っています。 |
+
+## 関連項目
+- [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize)
+- [AW_NO_UPVALUES](/obfuscator/macros/virtualization/aw-no-upvalues)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [プリセット](/obfuscator/getting-started/presets)

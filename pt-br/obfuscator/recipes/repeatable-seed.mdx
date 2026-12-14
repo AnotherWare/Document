@@ -1,0 +1,22 @@
+---
+title: "Resultado repetível com seed"
+description: "Use o campo seed para o mesmo código gerar sempre o mesmo resultado."
+order: 70
+---
+
+Sem `seed`, cada ofuscação gera um resultado diferente, mesmo com o mesmo código. Com `seed`, o mesmo `source`, a mesma `seed` e o mesmo preset geram o mesmo resultado, em todos os presets.
+
+```shell
+for i in 1 2; do
+  curl -s -X POST "https://api.anotherware.net/obf/v1/jobs" \
+    -H "Authorization: Bearer $AW_KEY" -H "Content-Type: application/json" \
+    -d '{"source": "print(1)", "preset": "balanced", "seed": 2026}' | jq -r '.data.output' | sha256sum
+done
+# as duas linhas mostram o mesmo resumo
+```
+
+<Callout type="warn" title="Cada envio é cobrado">
+Cada envio é cobrado normalmente, mesmo quando o resultado é igual.
+</Callout>
+
+`seed` é um inteiro maior ou igual a 0. Um valor negativo dá erro `400`. Veja [Jobs](/obfuscator/api/category/jobs) e [Presets](/obfuscator/getting-started/presets).

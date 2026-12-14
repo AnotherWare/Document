@@ -1,0 +1,87 @@
+---
+title: "Começando"
+description: "O que você precisa saber, o que precisa ter e os conceitos básicos."
+order: 20
+---
+
+## Antes de começar
+
+Esta seção assume que você já sabe:
+
+- fazer uma requisição HTTP (`curl`, `fetch` ou parecido);
+- ler e escrever JSON;
+- escrever scripts em Luau.
+
+## O que você precisa ter
+
+Você precisa de duas coisas.
+
+**1. Algo que pague as ofuscações.** Pelo menos uma destas opções:
+
+| Opção | O que dá |
+|---|---|
+| Assinatura do ofuscador (Básico, Médio ou Top) | Uma cota de ofuscações por mês |
+| Bônus mensal de assinantes de outros planos AnotherWare | Algumas ofuscações por mês, somadas à sua cota |
+| Crédito avulso | Dinheiro na conta, que paga qualquer ofuscação |
+
+**2. Uma chave de API.** Veja [Autenticação](/obfuscator/getting-started/authentication).
+
+## Rotas
+
+Endereço base: `https://api.anotherware.net/obf/v1`
+
+| Método | Rota | Para que serve |
+|---|---|---|
+| `POST` | `/obf/v1/jobs` | Ofuscar um script (gasta cota ou crédito) |
+| `GET` | `/obf/v1/jobs/ID` | Ver um job |
+| `GET` | `/obf/v1/jobs/ID/result` | Baixar o script ofuscado de um job |
+| `GET` | `/obf/v1/usage` | Ver a cota do mês, o saldo e o extrato |
+
+Você envia e recebe JSON em UTF-8. As respostas de sucesso vêm dentro de `data`. Veja a [Referência da API](/obfuscator/api).
+
+```json
+{ "source": "print('oi')", "preset": "balanced" }
+```
+
+Esse é o menor pedido possível. Ele vai em `POST /obf/v1/jobs`.
+
+## Conceitos
+
+| Termo | O que é |
+|---|---|
+| Job | Uma ofuscação. Tem um `id`, um `status` e, quando dá certo, um resultado guardado por 24 horas. Veja [Job](/obfuscator/api/object/job). |
+| Preset | O nível de proteção: `minimum`, `balanced`, `strong` ou `maximum`. Veja [Presets](/obfuscator/getting-started/presets). |
+| Cota | O número de ofuscações por mês que vem das suas assinaturas. Zera todo mês. |
+| Crédito avulso | Dinheiro na conta, em centavos de dólar. Não vence e paga qualquer preset. |
+| Chave | O token `awo_...` que identifica você. Aparece uma única vez. |
+| Escopo | A permissão de uma chave: `obf.write` (ofuscar) ou `obf.read` (consultar). Veja [Escopo](/obfuscator/api/enum/scope). |
+| Extrato | A lista dos seus movimentos: cobranças, devoluções e créditos. No código, `ledger`. Veja [Movimento](/obfuscator/api/object/ledger-entry). |
+
+Como as peças se encaixam:
+
+1. Você manda um script e um preset com a sua chave.
+2. A API confere o escopo e o limite por minuto da chave.
+3. A API cobra: primeiro da cota, depois do crédito avulso.
+4. O ofuscador gera o resultado e a API devolve o job pronto.
+5. Se algo falhar, a cobrança volta e o extrato mostra a devolução.
+
+O mesmo pedido pode ser pago de duas formas. Com cota sobrando:
+
+```json
+"charge": { "runs": 1, "cents": 0 }
+```
+
+Com a cota acabada e crédito na conta:
+
+```json
+"charge": { "runs": 0, "cents": 20 }
+```
+
+Próximo: [Início rápido](/obfuscator/getting-started/quickstart).
+
+<Cards>
+  <Card title="Início rápido" href="/obfuscator/getting-started/quickstart" description="Sua primeira ofuscação" />
+  <Card title="Autenticação" href="/obfuscator/getting-started/authentication" description="Chaves, escopos e o limite por minuto" />
+  <Card title="Cobrança" href="/obfuscator/getting-started/billing" description="Cota, crédito, devoluções e extrato" />
+  <Card title="Presets" href="/obfuscator/getting-started/presets" description="Os quatro níveis de proteção" />
+</Cards>

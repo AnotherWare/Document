@@ -1,0 +1,172 @@
+---
+title: "認証"
+description: "API がお客様を識別する仕組み: awo_ キー、スコープ、1 分あたりの上限。"
+order: 20
+---
+
+すべての呼び出しで、`Authorization` ヘッダーにキーを付けます。
+
+```txt
+Authorization: Bearer awo_YOUR_KEY
+```
+
+<Callout type="info" title="注記">
+使用できるのは `awo_` キーだけです。Web サイトのログインは API では使えません。それ以外の種類のトークンは `401` で拒否されます。
+</Callout>
+
+## キーを作成する
+
+<Steps>
+<Step>
+
+### キーの画面を開く
+
+AnotherWare のパネルにサインインし、**スクリプトマネージャー**を開きます。クォータメーターのすぐ下にある **Obfuscator API keys** をクリックします。
+
+</Step>
+<Step>
+
+### 項目を入力する
+
+- **名前:** キーの使用場所が分かる名前にします（例: `build-server`）。1〜80 文字です。
+- **権限:** 難読化には `obf.write`、ジョブ・クォータ・残高の参照には `obf.read` にチェックを入れます。
+- **1 分あたりの上限:** そのキーで 1 分間に呼び出せる回数です（デフォルトは 120）。
+- **有効期限:** 任意です。この日付を過ぎると、キーは自動的に使えなくなります。未来の日付を指定してください。
+
+</Step>
+<Step>
+
+### トークンをコピーする
+
+作成をクリックします。キーは、コピーボタン付きの通知に**一度だけ**表示されます。次のような形式です。
+
+```txt
+awo_3f9a1c0e8b7d4a2f9e6c5b1a0d8e7f6c3b2a19f8e7d6c5b4a3f2e1d0c9b8a7f6
+```
+
+</Step>
+</Steps>
+
+<Callout type="warn" title="今すぐ保存してください">
+キーは平文では保存せず、ダイジェストだけを保持しています。トークンを紛失すると再表示はできず、再生成が必要になります。
+</Callout>
+
+キーは環境変数またはパスワード管理ツールに保管してください。このドキュメントの例では、キーを `AW_KEY` から読み取ります。
+
+<Tabs>
+<Tab value="Linux and macOS">
+
+```shell
+export AW_KEY="awo_..."
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```shell
+$env:AW_KEY = "awo_..."
+```
+
+</Tab>
+</Tabs>
+
+## スコープ
+
+スコープはキーの権限です。2 種類あります。[Scope](/obfuscator/api/enum/scope)を参照してください。
+
+| スコープ | 許可される操作 |
+|---|---|
+| `obf.write` | `POST /obf/v1/jobs`（難読化。クォータまたはクレジットを消費します） |
+| `obf.read` | `GET /obf/v1/jobs/ID`、`GET /obf/v1/jobs/ID/result`、`GET /obf/v1/usage` |
+
+キーにエンドポイントのスコープがない場合、レスポンスは `403` になります。
+
+```json
+{ "error": "missing scope obf.write", "code": "42501" }
+```
+
+適切な権限でキーを作成してください。スコープの使い分けは次のとおりです。
+
+- ビルド時に難読化するサーバー: `obf.write` と `obf.read`。
+- クォータの残量だけを表示する社内ダッシュボード: `obf.read` のみ。このキーが漏えいしても、第三者がクォータを消費することはできません。
+
+## 1 分あたりの上限
+
+各キーは、作成時に決めた 1 分あたりの呼び出し回数まで受け付けます。設定できるのは 1〜600 で、デフォルトは 120 です。これらは現在のテスト中の値です。
+
+- 1 分は時計上の分（:00 から :59）です。
+- 受け付けられた呼び出しがすべてカウントされます。課金エラー（クレジット不足など）で拒否された呼び出しはカウントされません。
+
+上限を超えると、次の分になるまで `429` が返ります。
+
+```json
+{ "error": "rate limit exceeded", "code": "53400" }
+```
+
+<Tabs>
+<Tab value="curl">
+
+```shell
+curl -i "https://api.anotherware.net/obf/v1/usage" \
+  -H "Authorization: Bearer $AW_KEY"
+# HTTP/1.1 429 ... wait until the next minute and try again
+```
+
+</Tab>
+<Tab value="JavaScript">
+
+```js
+const r = await fetch("https://api.anotherware.net/obf/v1/usage", {
+  headers: { Authorization: `Bearer ${process.env.AW_KEY}` },
+});
+if (r.status === 429) {
+  const seconds = 60 - new Date().getSeconds();
+  await new Promise((ok) => setTimeout(ok, seconds * 1000));
+}
+```
+
+</Tab>
+<Tab value="Python">
+
+```py
+import os, time, urllib.request, urllib.error
+req = urllib.request.Request(
+    "https://api.anotherware.net/obf/v1/usage",
+    headers={"Authorization": "Bearer " + os.environ["AW_KEY"]})
+try:
+    urllib.request.urlopen(req)
+except urllib.error.HTTPError as e:
+    if e.code == 429:
+        time.sleep(60 - time.gmtime().tm_sec)
+```
+
+</Tab>
+</Tabs>
+
+## キーを管理する
+
+**Obfuscator API keys** 画面には、キーごとに次の情報が表示されます。プレフィックス（先頭 12 文字。例: `awo_3f9a1c0e`）、権限、上限、最終使用日時、状態（有効、失効、期限切れ）です。
+
+| 操作 | 結果 |
+|---|---|
+| 失効 | キーは直ちに、恒久的に使えなくなります。 |
+| 再生成 | 同じキー（名前、権限、上限は同じ）に対して新しいトークンを作成します。古いトークンは直ちに無効になります。新しいトークンの表示は一度だけです。 |
+
+- 1 アカウントで同時に有効にできるキーは最大 20 個です（現在のテスト中の値）。失効したキーは数に含まれません。
+- 名前は 1〜80 文字です。
+- 有効期限を設定する場合は、未来の日付にしてください。その日付を過ぎるとキーは「期限切れ」になり、API は `401` を返します。
+
+失効後は次のようになります。
+
+```shell
+curl "https://api.anotherware.net/obf/v1/usage" \
+  -H "Authorization: Bearer awo_revoked_key"
+```
+
+```json output Response
+{ "error": "invalid credential", "code": "28000" }
+```
+
+運用上のおすすめは、利用場所ごとにキーを分けること（CI 用と手元の PC 用など）、一時的なキーには有効期限を設定すること、最終使用日時を確認することです。身に覚えのない使用は漏えいのサインです。キーが漏えいした場合は、直ちに再生成してください。[セキュリティ](/obfuscator/getting-started/security)を参照してください。
+
+次へ: [課金](/obfuscator/getting-started/billing)。

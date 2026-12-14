@@ -1,0 +1,277 @@
+---
+title: "AW_NO_UPVALUES"
+description: "外側の定数を関数内に書き込み、スクリプトのローカル変数をキャプチャしない関数にします。"
+order: 30
+---
+
+```luau
+function AW_NO_UPVALUES(f: function literal)
+```
+`f` が読み取る外側のローカル変数を、それぞれのリテラル値に置き換えて返します。定数でないものがあると、その名前を示してビルドが失敗します。別名: `LPH_NO_UPVALUES`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット `minimum`、`balanced`、`strong`、`maximum` のすべてで使えます。
+
+## 引数
+| 引数 | 型 | 説明 |
+|---|---|---|
+| f | function literal | その場に書かれた `function ... end` です。 |
+
+## 戻り値
+キャプチャされていた定数が内部に書き込まれた、関数 `f` そのものです。値を使ってください。変数に代入する、return する、またはすぐに呼び出します。
+
+## 例
+
+### 外側の定数をインライン化する
+関数が、変化しない設定用のローカル変数をいくつか読み取る場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local N = 7
+local S = "hi"
+
+local f = AW_NO_UPVALUES(function(a)
+    return tostring(a + N) .. S:upper()
+end)
+
+print(f(1))
+```
+```txt output 出力 (プリセット strong)
+8HI
+```
+
+</Tab>
+</Tabs>
+
+### あらゆる種類のリテラル
+数値 (負の数も含む)、文字列、真偽値、`nil` はすべて定数として扱われます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local MAX = 100
+local NEG = -3
+local NAME = "player"
+local DEBUG = false
+local NOTHING = nil
+
+local describe = AW_NO_UPVALUES(function(hp)
+    local pct = math.floor(hp / MAX * 100)
+    return NAME .. " " .. pct .. "% " .. tostring(DEBUG) .. " " .. tostring(NOTHING) .. " " .. NEG ^ 2
+end)
+
+print(describe(42))
+```
+```txt output 出力 (プリセット strong)
+player 42% false nil 9
+```
+
+</Tab>
+</Tabs>
+
+`NEG ^ 2` は `9` になります。値は `(-3)` の形で埋め込まれるため、元のスクリプトの演算子の優先順位が保たれます。
+
+### 式の中で呼び出す
+関数を 1 回しか使わない場合は、マクロの直後でそのまま呼び出せます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local BASE = 10
+print(AW_NO_UPVALUES(function(x) return x + BASE end)(5))
+```
+```txt output 出力 (プリセット strong)
+15
+```
+
+</Tab>
+</Tabs>
+
+### AW_NO_VIRTUALIZE と組み合わせる
+外側の関数は定数をインライン化し、実行回数の多い内側のループは VM の外に出ます。定数は、引数としてネイティブ関数に渡されます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local RATE = 3
+
+local apply = AW_NO_UPVALUES(function(v)
+    local fast = AW_NO_VIRTUALIZE(function(x, n)
+        local s = 0
+        for i = 1, n do s = s + x end
+        return s
+    end)
+    return fast(v, RATE)
+end)
+
+print(apply(14))
+```
+```txt output 出力 (プリセット strong)
+42
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+
+### 定数は先頭で一度だけ宣言する
+```luau
+local MAX = 100
+local NAME = "player"
+```
+1 つの名前、1 つのリテラル、1 行で、再代入しません。このマクロが受け付けるのはまさにこの形で、ビルド時に確認されます。
+
+### 変化する値はパラメーターとして渡す
+```luau
+local show = AW_NO_UPVALUES(function(i)
+    return "item " .. i
+end)
+for i = 1, 3 do
+    print(show(i))
+end
+```
+ループ変数、カウンター、タイマーは定数ではありません。パラメーターにすれば動作し、関数は何もキャプチャしないままです。
+
+## 避けるべき使い方
+
+### 変化する変数をキャプチャする
+```luau
+local count = 0
+
+local bump = AW_NO_UPVALUES(function()
+    return count + 1
+end)
+
+count = 5
+print(bump())
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: linha 4: AW_NO_UPVALUES: `count` (linha 1) é reatribuída em algum ponto do script, então não é constante
+```
+修正: スクリプトのどこかで代入があると、その変数は変数として扱われます。パラメーターとして渡してください。このバージョンは `6` を出力します。
+```luau
+local count = 0
+
+local bump = AW_NO_UPVALUES(function(c)
+    return c + 1
+end)
+
+count = 5
+print(bump(count))
+```
+
+### ループ変数をキャプチャする
+```luau
+for i = 1, 3 do
+    local show = AW_NO_UPVALUES(function()
+        return "item " .. i
+    end)
+    print(show())
+end
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: linha 3: AW_NO_UPVALUES: `i` (linha 1) é variável de laço
+```
+修正: [推奨される使い方](#推奨される使い方)のように、`i` をパラメーターとして受け取ります。このバージョンは `item 1`、`item 2`、`item 3` を出力します。
+
+### 自分自身を変数名で呼び出す関数
+```luau
+local fact
+fact = AW_NO_UPVALUES(function(n)
+    if n <= 1 then return 1 end
+    return n * fact(n - 1)
+end)
+print(fact(5))
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: linha 4: AW_NO_UPVALUES: `fact` (linha 1) é declarada com outras variáveis ou sem valor único; a função fica guardada em `fact = ..`: uma função anônima só chega a si mesma capturando o local que a guarda
+```
+修正: 再帰を、内部で宣言した `local function` に移します。このバージョンは `120` を出力します。
+```luau
+local fact = AW_NO_UPVALUES(function(n)
+    local function go(k)
+        if k <= 1 then return 1 end
+        return k * go(k - 1)
+    end
+    return go(n)
+end)
+print(fact(5))
+```
+
+### 実行時に計算された値をキャプチャする
+```luau
+local started = os.clock()
+local elapsed = AW_NO_UPVALUES(function()
+    return os.clock() - started
+end)
+print(elapsed() >= 0)
+```
+**結果** (ビルド、プリセット `strong`)
+```txt
+BUILD ERROR
+awve: linha 3: AW_NO_UPVALUES: `started` (linha 1) não é inicializada por um único literal (número, string, `true`, `false` ou `nil`)
+```
+修正: 関数に書き込めるのはリテラルだけです。値をパラメーターとして渡してください。このバージョンは `true` を出力します。
+```luau
+local started = os.clock()
+local elapsed = AW_NO_UPVALUES(function(t0)
+    return os.clock() - t0
+end)
+print(elapsed(started) >= 0)
+```
+
+## ルール
+- 定数とは `local x = literal` の形のものです。1 つの名前、1 つの値、1 行で、スクリプトのどこでも再代入されません。リテラルは、数値 (`-` の有無を問わない)、文字列、`true`、`false`、`nil` です。
+- パラメーター、ループ変数、`local function` の名前、外側のメソッドの `self` は定数ではありません。
+- 関数が自身で宣言する名前 (パラメーター、ローカル変数、ループ、内部関数) は、キャプチャには当たりません。
+- 変数に格納された関数が、その変数名で自分自身を呼び出す場合は、その変数をキャプチャすることになるため、エラーになります。
+- 呼び出しの値は必ず使う必要があります。また、呼び出しを別の呼び出しの内側に置くことはできません。
+- 引数は関数リテラルでなければなりません。そのため、`AW_NO_VIRTUALIZE` を包んだり、`AW_NO_VIRTUALIZE` に包まれたりすることはできません。
+- VM の有無を問わず動作します。`AW_ATTRIBUTES(AW_VM(NONE))` でも同様です。処理はソーステキスト上で行われ、実行時には何も読み込まれません。
+
+## エラー
+ほとんどのメッセージは、問題の行を示す `linha N:` で始まります。`NAME` は書いた名前 (`AW_NO_UPVALUES` または `LPH_NO_UPVALUES`) です。
+
+定数でないキャプチャは、``NAME: `x` (linha L) REASON`` の形式で報告されます。`L` は `x` が宣言されている行です。
+
+| 理由 | 発生する場合 |
+|---|---|
+| `é reatribuída em algum ponto do script, então não é constante` | `x` がどこかで別の値を受け取っています (`x = ..`、`x += ..`、`function x()`)。 |
+| ``não é inicializada por um único literal (número, string, `true`, `false` ou `nil`)`` | たとえば `local x = os.clock()` や `local x = 1 + 2` です。 |
+| `é declarada com outras variáveis ou sem valor único` | `local a, b = 1, 2`、または値のない `local x` です。 |
+| ``é declarada com outras variáveis ou sem valor único; a função fica guardada em `x = ..`: uma função anônima só chega a si mesma capturando o local que a guarda`` | 関数が `x` に代入され、`x` を通して自分自身を呼び出しています。 |
+| `é parâmetro de função` | `x` が外側の関数のパラメーターです。 |
+| `é variável de laço` | `x` が外側の `for` の変数です。 |
+| ``é declarada por `local function` (uma função anônima só chega a ela capturando-a, inclusive para chamar a si mesma)`` | `x` が外側の `local function` です。 |
+| ``é o `self` de um método`` | 関数が外側のメソッドの `self` を読み取っています。 |
+| `é um literal que ocupa várias linhas` | 複数行にまたがる `[[ ... ]]` 文字列です。 |
+
+形式に関するエラー:
+
+| メッセージ | 発生する場合 |
+|---|---|
+| ``NAME exige exatamente uma função literal como argumento: `NAME(function ... end)` `` | 引数が 1 つの関数リテラルではありません (名前、引数なし、2 つの引数、文字列、テーブル、別のマクロ)。 |
+| `NAME usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)` | 呼び出しが 1 行だけで書かれています。 |
+| `NAME não pode ficar dentro de outra NAME (regra: uma chamada por vez)` | 呼び出しが別の呼び出しの内側にあります。 |
+| `NAME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | 名前が値として使われています (`local w = AW_NO_UPVALUES`)。または、名前や呼び出しの後に `.x` が続いています。 |
+
+## 関連項目
+- [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize)
+- [AW_VIRTUALIZE](/obfuscator/macros/virtualization/aw-virtualize)
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)

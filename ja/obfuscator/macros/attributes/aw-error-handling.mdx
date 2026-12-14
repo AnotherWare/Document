@@ -1,0 +1,207 @@
+---
+title: "AW_ERROR_HANDLING"
+description: "仮想化されたコードで発生したエラーに、ご自身のソースファイルの行番号を含めるかどうかを選びます。"
+order: 80
+---
+
+```luau
+void AW_ERROR_HANDLING(enabled: boolean)
+```
+ファイル属性です。[AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes) の中に書き、`true` にすると、仮想化されたコードで発生したエラーにご自身のソースファイルの行番号が含まれます。エイリアスはありません。`LPH_ATTRIBUTES` の中でも名前は `AW_ERROR_HANDLING` のままです。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum (4 つとも受け付けます)。4 つとも既定値は `true` です。`false` にすると、メッセージ内の行番号はプリセットごとに変わります。
+
+## 引数
+| 引数 | 型 | 説明 |
+|---|---|---|
+| enabled | `true` または `false` (引用符なし) | `"true"`、`1`、`TRUE`、`nil` はエラーです。 |
+
+## 戻り値
+
+なし。この指定は、ビルド全体でジョブの既定値を上書きします。
+
+## 例
+
+### エラーにソースの行番号を残す
+通常の Luau と同じように、エラーメッセージで自分のファイルを指し示したい場合の例です。エラーは 5 行目で発生します。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_ERROR_HANDLING(true))
+local a = 1
+
+local function boom()
+    error("boom")
+end
+
+local ok, e = pcall(boom)
+print((string.gsub(e, "^.*:(%d+): ", "line %1: ")))
+```
+```txt output Output (preset strong)
+line 5: boom
+```
+
+</Tab>
+</Tabs>
+
+`gsub` は、行番号の前にあるチャンク名 (実行されるファイルのパス) を取り除いているだけです。
+
+### 行番号を隠す
+メッセージを見た人に、ソースの構造を知られたくない場合の例です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_ERROR_HANDLING(false))
+local a = 1
+
+local function boom()
+    error("boom")
+end
+
+local ok, e = pcall(boom)
+print((string.gsub(e, "^.*:(%d+): ", "line %1: ")))
+```
+
+プリセット `strong` では、難読化されたスクリプトは `line N: boom` と出力します。`N` は 5 ではなく、難読化後のファイルの行番号 (VM がエラーを発生させた位置) です。`N` はプリセットとビルドによって変わります。
+
+</Tab>
+</Tabs>
+
+### AW_PRESET との併用
+ジョブの指定に関係なく、ファイル側で保護レベルとエラーの行番号の両方を固定する例です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE), AW_ERROR_HANDLING(false))
+local a = 1
+
+local function boom()
+    error("boom")
+end
+
+local ok, e = pcall(boom)
+print((string.gsub(e, "^.*:(%d+): ", "line %1: ")))
+```
+
+プリセット `strong` では、難読化されたスクリプトは `line N: boom` と出力します。`N` は 5 ではなく、難読化後のファイルの行番号です。2 つの属性はどちらも、順序に関係なく適用されます。
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+
+### テスト中は既定のままにする
+
+```luau
+AW_ATTRIBUTES(AW_ERROR_HANDLING(true))
+```
+`true` はすべてのプリセットの既定値なので、属性を書かなくてもエラーはご自身の行番号を指します。意図を明示したい場合にだけ書いてください。
+
+### 配布するビルドでは無効にする
+
+```luau
+AW_ATTRIBUTES(AW_ERROR_HANDLING(false))
+```
+こうすると、ユーザーが目にするメッセージには、ご自身の行番号ではなく難読化後のファイルの行番号が含まれます。
+
+### 他のファイルオプションと一緒にファイルのコンテナに書く
+
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE), AW_ERROR_HANDLING(false))
+```
+行テーブルはビルドごとに 1 つなので、指定できるのはファイルだけです。
+
+## 避けるべき使い方
+
+### 関数の中に書く
+
+```luau
+local function risky()
+    AW_ATTRIBUTES(AW_ERROR_HANDLING(false))
+    error("boom")
+end
+
+print(pcall(risky))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_ERROR_HANDLING por função não existe: a tabela de linhas é uma por build; declare no escopo do arquivo
+```
+修正: ファイルのコンテナに移します。
+
+### VM なしのファイルで使う
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_ERROR_HANDLING(true))
+
+print(pcall(error, "boom"))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ERROR_HANDLING(true) exige um modo com VM: o código nativo reporta as linhas do arquivo emitido, não as do fonte
+```
+修正: どちらか一方を削除します。ネイティブコードは常に難読化後のファイルの行番号を報告するため、どちらの値も維持できません。
+
+### 値を引用符で囲む
+
+```luau
+AW_ATTRIBUTES(AW_ERROR_HANDLING("false"))
+
+print(pcall(error, "boom"))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ERROR_HANDLING aceita exatamente um argumento, true ou false (recebeu "false")
+```
+修正: 引用符なしで `AW_ERROR_HANDLING(false)` と書きます。
+
+### コンテナなしで書く
+
+```luau
+AW_ERROR_HANDLING(false)
+
+print(pcall(error, "boom"))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ERROR_HANDLING usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_ERROR_HANDLING(..))`)
+```
+修正: `AW_ATTRIBUTES(AW_ERROR_HANDLING(false))` と書きます。
+
+## ルール
+
+- ファイルのみ。関数の中ではエラーになります。
+- VM が必要です。同じファイルに `AW_VM(NONE)` があると、`true` でも `false` でもエラーになります。
+- ジョブの既定値を上書きします。[AW_PRESET](/obfuscator/macros/attributes/aw-preset) と並べて書いた場合は、順序に関係なくどちらも適用されます。
+- 行がずれることはないため、`true` ならメッセージ内の行番号はご自身のソースの行番号になります。
+- 難読化せずに実行する場合、`AW_ATTRIBUTES` には shim が必要です。[Macros](/obfuscator/macros) を参照してください。
+
+## エラー
+
+すべてのメッセージは `linha N: ` で始まります。
+
+| メッセージ | 発生条件 |
+|---|---|
+| `AW_ERROR_HANDLING aceita exatamente um argumento, true ou false (recebeu X)` | それ以外の引数。`X` は書かれた内容です。 |
+| `AW_ERROR_HANDLING por função não existe: a tabela de linhas é uma por build; declare no escopo do arquivo` | 関数のコンテナに書かれている。 |
+| `AW_ERROR_HANDLING(true) exige um modo com VM: o código nativo reporta as linhas do arquivo emitido, não as do fonte` | ファイルに `AW_VM(NONE)` がある。`false` の場合、メッセージは `AW_ERROR_HANDLING(false)` と表示されます。 |
+| `` AW_ERROR_HANDLING exige argumentos entre parênteses (`AW_ERROR_HANDLING(..)`) `` | `AW_ERROR_HANDLING()`。 |
+| `` AW_ERROR_HANDLING usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_ERROR_HANDLING(..))`) `` | コンテナの外に単独で書かれている。 |
+
+## 関連項目
+
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_PRESET](/obfuscator/macros/attributes/aw-preset)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [AW_LINE](/obfuscator/macros/compile-values/aw-line)

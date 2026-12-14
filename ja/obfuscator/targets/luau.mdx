@@ -1,0 +1,36 @@
+---
+title: "Luau"
+description: "Luau ターゲット。現在利用できる唯一のターゲットです。"
+order: 10
+---
+
+# ターゲット: Luau
+
+```txt
+target  luau   [available]
+```
+スクリプトは Luau として読み取られ、出力は Luau 上で動作します。API のすべてのジョブがこのターゲットを使います。
+
+## 意味するところ
+
+| キー | 説明 |
+|---|---|
+| 入力 | `source` フィールドにテキストとして渡す Luau スクリプトです。構文エラーのあるスクリプトは `422` で拒否されます。 |
+| 出力 | スクリプトと同じ動作をする Luau コードです。エラーの行番号も同じになります。 |
+| マクロ | [マクロ](/obfuscator/macros)にあるすべてのマクロがこのターゲットで動作します。マクロのページに別の記載がある場合を除きます。 |
+| 確認環境 | このドキュメントの例は、難読化したあと、Luau 0.749 のコマンドラインで実行して確認しています。 |
+
+<Callout type="warn" title="Roblox の関数">
+例は、Roblox 固有のグローバルやサービスを持たない、素の Luau で実行しています。Roblox Luau は別の、対応予定のターゲットです。[ターゲット](/obfuscator/targets)を参照してください。
+</Callout>
+
+## 例
+
+```luau
+local function greet(name)
+    return "hello, " .. name
+end
+print(greet("world"))
+```
+
+これを、任意のプリセットで[ジョブの作成](/obfuscator/api/category/jobs)の `source` として送信します。難読化されたスクリプトも `hello, world` を出力します。

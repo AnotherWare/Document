@@ -1,0 +1,188 @@
+---
+title: "AW_PRESET"
+description: "リクエストのプリセットに関係なく、エンジンのプリセット 1 つ分の保護をファイルに適用します。"
+order: 30
+---
+
+```luau
+void AW_PRESET(level: FAST | BALANCED | SECURE)
+```
+ビルドの保護設定を、エンジンのプリセット 1 つ分の設定に置き換えます。[AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes) の属性です。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum。
+
+## 引数
+| 引数 | 型 | 説明 |
+|---|---|---|
+| level | `FAST`、`BALANCED`、`SECURE` (引用符なし) | `FAST` は `minimum` プリセット、`BALANCED` は `balanced`、`SECURE` は `maximum` に相当します。 |
+
+## 戻り値
+なし。ファイルは、そのプリセットと同じシードでリクエストした場合と同じようにビルドされます。
+
+## 例
+### 1 つのファイルに最大の保護を適用する
+リクエストのプリセットに関係なく、常に `maximum` の保護を適用したいファイルの例です。
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE))
+
+local t = {}
+for i = 1, 3 do
+    t[#t + 1] = "n" .. i
+end
+print(table.concat(t, ","))
+```
+```txt output Output (preset strong)
+n1,n2,n3
+```
+
+</Tab>
+</Tabs>
+
+### maximum のリクエスト内で軽量なファイルにする
+プロジェクトの他のファイルを `maximum` で送信する場合でも、負荷の高いループには `minimum` の保護を適用したいときの例です。
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_PRESET(FAST))
+
+local sum = 0
+for i = 1, 100000 do
+    sum = sum + i % 7
+end
+print(sum)
+```
+```txt output Output (preset maximum)
+300000
+```
+
+</Tab>
+</Tabs>
+
+### AW_VM(STRONG) との併用
+強力な VM を維持するレベルは `SECURE` だけなので、`AW_VM(STRONG)` と併用できるのも `SECURE` だけです。
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE), AW_VM(STRONG))
+
+local function mk(k)
+    return function(v) return v * k end
+end
+print(mk(3)(14))
+```
+```txt output Output (preset strong)
+42
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+### ファイルのコンテナで宣言する
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE))
+```
+保護レベルはビルドごとに 1 つなので、この属性はファイルの先頭でのみ使えます。
+
+### 同じ出力が必要な場合はシードを維持する
+```luau
+AW_ATTRIBUTES(AW_PRESET(BALANCED))
+```
+シードは引き続きリクエストから取得されます。同じソースと同じシードであれば、同じ出力になります。詳しくは [Presets](/obfuscator/getting-started/presets) を参照してください。
+
+### 強力な VM も指定するファイルでは SECURE を選ぶ
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE), AW_VM(STRONG))
+```
+`FAST` と `BALANCED` では強力な VM が無効になるため、`AW_VM(STRONG)` と併用するとビルドは拒否されます。
+
+## 避けるべき使い方
+### 関数の中
+```luau
+local function fast(n)
+    AW_ATTRIBUTES(AW_PRESET(FAST))
+    return n * 2
+end
+
+print(fast(21))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_PRESET por função não existe: a intensidade é uma por build; declare no escopo do arquivo
+```
+修正: 属性をファイルのコンテナに移します。
+
+### 引用符付きのレベル
+```luau
+AW_ATTRIBUTES(AW_PRESET("SECURE"))
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_PRESET aceita exatamente um argumento, o nome sem aspas: FAST, BALANCED ou SECURE
+```
+修正: `AW_PRESET(SECURE)` のように、大文字かつ引用符なしで書きます。
+
+### AW_VM(NONE) との併用
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_PRESET(FAST))
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_PRESET e AW_VM(NONE) se contradizem: um preset roda o código na VM; escolha um dos dois
+```
+修正: どちらか一方の属性だけを残します。
+
+### AW_VM(STRONG) と BALANCED の併用
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG), AW_PRESET(BALANCED))
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_PRESET e AW_VM(STRONG) se contradizem: só AW_PRESET(SECURE) mantém a MCVM; escolha SECURE ou um dos dois
+```
+修正: `AW_PRESET(SECURE)` にするか、どちらか一方の属性を削除します。
+
+## ルール
+- ファイルのコンテナにのみ書けます。
+- 引数は `FAST`、`BALANCED`、`SECURE` のいずれかを、大文字・引用符なしでちょうど 1 つ指定します。
+- シードはリクエストから、保護設定はプリセットから取得されます。
+- `AW_VM(NONE)` とは併用できません。`AW_VM(STRONG)` と併用できるのは `SECURE` だけです。
+- VM を備えたビルドが必要です。4 つのプリセットはすべて VM を備えています。
+
+## エラー
+| メッセージ | 発生条件 |
+|---|---|
+| `AW_PRESET aceita exatamente um argumento, o nome sem aspas: FAST, BALANCED ou SECURE` | 未知の名前、小文字、引用符付き、数値、または引数が複数ある。 |
+| `AW_PRESET por função não existe: a intensidade é uma por build; declare no escopo do arquivo` | 関数の中に書かれている。 |
+| `AW_PRESET exige um modo com VM (Virtualization ou Ultra): sem VM o preset ligaria a VM em silêncio` | VM なしのビルド。4 つのプリセットでは発生しません。 |
+| `AW_PRESET e AW_VM(NONE) se contradizem: um preset roda o código na VM; escolha um dos dois` | 同じコンテナに `AW_VM(NONE)` がある。 |
+| `AW_PRESET e AW_VM(STRONG) se contradizem: só AW_PRESET(SECURE) mantém a MCVM; escolha SECURE ou um dos dois` | `FAST` または `BALANCED` と `AW_VM(STRONG)` を併用している。 |
+| ``AW_PRESET exige argumentos entre parênteses (`AW_PRESET(..)`)`` | `AW_PRESET()`。 |
+| `AW_PRESET repetido no mesmo AW_ATTRIBUTES (regra: cada atributo uma vez por contêiner)` | 1 つのコンテナに `AW_PRESET` が 2 つある。 |
+| ``AW_PRESET usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_PRESET(..))`)`` | `AW_PRESET` がコンテナの外に書かれている。 |
+
+<Callout type="info" title="注記">
+API のエラーでは、メッセージの前に `linha N: ` が付きます。
+</Callout>
+
+## 関連項目
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [Presets](/obfuscator/getting-started/presets)
+- [Preset](/obfuscator/api/enum/preset)

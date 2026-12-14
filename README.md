@@ -1,11 +1,35 @@
+**English** · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md)
+
 # AnotherWare Docs
 
-Official documentation for AnotherWare. The website reads its pages directly from this repository.
+Official documentation for AnotherWare. The website reads its pages directly from this repository, so a merged pull request shows up on the site within minutes, and the people who wrote a page are credited on it.
 
-## How to contribute
+## Layout
 
-1. Fork the repository and edit or add a page in Markdown (`.md` or `.mdx`).
-2. Open a pull request that explains the change.
-3. Once it is reviewed and merged, the page updates on the website and you are credited on it.
+```
+en/                  English (the source of every page)
+  README.md
+  obfuscator/        one folder per documentation project
+    index.mdx        the project's home page
+    getting-started/
+      index.mdx      a page that has child pages
+      quickstart.mdx a page without children
+pt-br/               Brazilian Portuguese, same paths as en/
+ja/                  Japanese, same paths as en/
+```
 
-Anyone can suggest fixes, examples or new pages.
+- English is the source. Every page exists in `en/` first.
+- A translation lives at the same relative path in its language folder: `en/obfuscator/faq.md` becomes `pt-br/obfuscator/faq.md` and `ja/obfuscator/faq.md`.
+- If a page is missing in a language, the site shows the English page with a notice.
+
+## Contributing
+
+Anyone can fix a typo, improve an example, add a page or translate one. Read [CONTRIBUTING.md](CONTRIBUTING.md), then open a pull request.
+
+## Languages
+
+| Folder | Language |
+| --- | --- |
+| [`en/`](en/README.md) | English |
+| [`pt-br/`](pt-br/README.md) | Português (Brasil) |
+| [`ja/`](ja/README.md) | 日本語 |

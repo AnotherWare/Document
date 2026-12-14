@@ -1,0 +1,203 @@
+---
+title: "AW_OBFUSCATED"
+description: "Is true while the script is obfuscated, so test-only code can be cut from the final build."
+order: 10
+---
+
+```luau
+boolean AW_OBFUSCATED
+```
+Becomes `true` in the build; in `if AW_OBFUSCATED then` the dead branch is deleted. Aliases: `LPH_OBFUSCATED`.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: minimum, balanced, strong, maximum (all four accept it, same result).
+
+## Arguments
+
+None. Write the name without parentheses.
+
+## Returns
+
+`true` in the obfuscated script. Without obfuscation the name is a global nobody set, so it is `nil`.
+
+## Examples
+
+### Shim block for running unobfuscated
+You test the script in plain Luau and need plain versions of the macros there.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+    print("running without obfuscation")
+end
+
+print(AW_ENCSTR("hello"))
+```
+```txt output Output (preset strong)
+hello
+```
+
+</Tab>
+</Tabs>
+
+The whole `if` block is deleted from the build, so the message and the plain `AW_ENCSTR` never reach the output.
+
+### Different settings for the build
+You keep test settings and release settings in one file.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local config
+if AW_OBFUSCATED then
+    config = { log = false, name = "release" }
+else
+    config = { log = true, name = "dev" }
+end
+
+print(config.name, config.log)
+```
+```txt output Output (preset strong)
+release	false
+```
+
+</Tab>
+</Tabs>
+
+### Inside an expression
+You need the flag as a value inside a function, not as an `if`.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function buildTag(name)
+    return name .. (AW_OBFUSCATED and " [protected]" or " [dev]")
+end
+
+print(buildTag("loader"))
+print(tostring(AW_OBFUSCATED))
+```
+```txt output Output (preset strong)
+loader [protected]
+true
+```
+
+</Tab>
+</Tabs>
+
+Here the name only becomes `true`: nothing is deleted, the `or " [dev]"` part stays in the output.
+
+## Good usage
+
+### Put the shim in a plain `if not AW_OBFUSCATED then`
+
+```luau
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+end
+```
+Only this form (and `if AW_OBFUSCATED then ... else ... end`) deletes the dead branch, so the shim costs nothing in the build.
+
+### Assign the shim names as globals
+
+```luau
+if not AW_OBFUSCATED then
+    AW_LINE = 0
+end
+```
+The block is deleted from the build, so the macro stays free there. A `local` inside the block would end at its `end`, so the plain version would not exist in the code below it.
+
+## Bad usage
+
+### Giving it a default with `local`
+
+```luau
+local AW_OBFUSCATED = AW_OBFUSCATED or false
+
+print("obfuscated:", AW_OBFUSCATED)
+```
+The `local` makes the name yours in the whole file, so the macro is gone and the obfuscated script prints:
+```txt
+obfuscated:	false
+```
+Fix: never declare or assign `AW_OBFUSCATED`. Without obfuscation it is already `nil`, which `if` treats as false.
+
+### Adding `elseif` to the shim block
+
+```luau
+local DEBUG = false
+
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+elseif DEBUG then
+    print("debug build")
+end
+
+print(AW_ENCSTR("token-123"))
+```
+An `if` with `elseif` is not simplified. The assignment stays in the output, so `AW_ENCSTR` counts as your own global and is not expanded, and the branch that sets it never runs. The obfuscated script fails with the Luau error `attempt to call a nil value` on line 9 (the message also carries the temporary file path of the run and a stack trace, which change between runs).
+
+Fix: keep the shim block as `if not AW_OBFUSCATED then ... end` and move the `elseif DEBUG` test to its own `if`.
+
+### Calling it
+
+```luau
+if AW_OBFUSCATED() then
+    print("protected")
+end
+```
+The name becomes `true`, and `true()` is not valid Luau:
+```txt
+BUILD ERROR
+awve: falha ao analisar o Luau: error occurred while creating ast: unexpected token `(`. (starting from line 1, character 8 and ending on line 1, character 9)
+additional information: expected `then` after condition
+```
+Fix: `if AW_OBFUSCATED then`.
+
+### Misspelling the name
+
+```luau
+if AW_OBFUSCATE then
+    print("protected")
+end
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_OBFUSCATE não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)
+```
+Fix: write `AW_OBFUSCATED`. An unknown `AW_` name is an error, never a silent `nil`.
+
+## Rules
+
+- Only `if AW_OBFUSCATED then ... end`, `if AW_OBFUSCATED then ... else ... end` and the same with `not` delete the dead branch. Parentheses around the name or the `not` are accepted.
+- The live branch is kept as a `do ... end` block, so its locals stay local to it.
+- Nested `if AW_OBFUSCATED` blocks are resolved from the outside in. It works anywhere in the file, inside functions too.
+- With `elseif`, or in any other expression (`AW_OBFUSCATED and x`), the name only becomes `true` and nothing is deleted.
+- A `local AW_OBFUSCATED` or an assignment to `AW_OBFUSCATED` anywhere in the file makes the name yours in the whole file.
+- Lines never move: the deleted branch leaves its line breaks, so `AW_LINE` and error lines below it stay correct.
+
+## Errors
+
+The macro has no message of its own. These come from misusing it:
+
+| Message | When |
+|---|---|
+| `falha ao analisar o Luau: ...` | Written as a call (`AW_OBFUSCATED()`): the name becomes `true` and the result is not valid Luau. The rest is the parser's text: the line is the one in your file, but the character position counts in the code after the name was replaced. |
+| `NAME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | A misspelled name with the `AW_` or `LPH_` prefix; `NAME` is the name you wrote. |
+
+## See also
+
+- [Macros](/obfuscator/macros): the full shim block.
+- [AW_LINE](/obfuscator/macros/compile-values/aw-line)
+- [AW_VERSION](/obfuscator/macros/compile-values/aw-version)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [LPH compatibility](/obfuscator/macros/lph-compatibility)

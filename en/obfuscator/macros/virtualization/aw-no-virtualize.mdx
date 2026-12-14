@@ -1,0 +1,260 @@
+---
+title: "AW_NO_VIRTUALIZE"
+description: "Keeps a function as plain Luau, outside the virtual machine, for code that runs many times."
+order: 20
+---
+
+```luau
+function AW_NO_VIRTUALIZE(f: function literal)
+```
+Returns `f`, kept as plain Luau outside the VM. Aliases: `LPH_NO_VIRTUALIZE`, `LPH_JIT`, `LPH_JIT_MAX`.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: `minimum`, `balanced`, `strong` and `maximum` all accept it.
+
+## Arguments
+| Argument | Type | Description |
+|---|---|---|
+| f | function literal | `function ... end`, written in place, reading no local declared outside it. |
+
+## Returns
+The function `f` itself. Use the value: assign it, return it or call it right away.
+
+## Examples
+
+### Speed up a hot function
+A long loop or heavy math runs many times and the VM makes it slow.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local hot = AW_NO_VIRTUALIZE(function(n)
+    local s = 0
+    for i = 1, n do
+        s = s + (i * i + 86311) % 7
+    end
+    return s
+end)
+
+print(hot(20000))
+```
+```txt output Output (preset strong)
+59999
+```
+
+</Tab>
+</Tabs>
+
+`hot` runs as plain Luau instead of being interpreted by the VM, and the rest of the file stays in the VM. The number `86311` appears in the output text in all four presets.
+
+### Create and call it inside a loop
+The function can be created inside a loop or another function and called right after the macro.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+for i = 1, 3 do
+    print(AW_NO_VIRTUALIZE(function(v) return v + 100 end)(i))
+end
+
+local pair = AW_NO_VIRTUALIZE(function(a, b) return a + b, a * b end)
+print(pair(3, 4))
+```
+```txt output Output (preset strong)
+101
+102
+103
+7	12
+```
+
+</Tab>
+</Tabs>
+
+### Use an outer value through a parameter
+The native function cannot read an outer local, so the value goes in as an argument.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local SCALE = 3
+
+-- SCALE goes in by parameter: the native function captures nothing
+local scale = AW_NO_VIRTUALIZE(function(v, k)
+    return v * k
+end)
+
+print(scale(14, SCALE))
+```
+```txt output Output (preset strong)
+42
+```
+
+</Tab>
+</Tabs>
+
+### Keep a script written for LPH_JIT
+`LPH_JIT` is the same macro, so an existing script builds unchanged.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local dist = LPH_JIT(function(x1, y1, x2, y2)
+    return math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+end)
+
+print(dist(0, 0, 3, 4))
+```
+```txt output Output (preset strong)
+5
+```
+
+</Tab>
+</Tabs>
+
+## Good usage
+
+### Only on hot code
+```luau
+local hot = AW_NO_VIRTUALIZE(function(n)
+    local s = 0
+    for i = 1, n do
+        s = s + (i * i + 86311) % 7
+    end
+    return s
+end)
+```
+Use it where the VM's cost matters: long loops, heavy math, functions called very often. Every other function keeps the VM's protection.
+
+### Keep the caller in the VM
+```luau
+local run = AW_VIRTUALIZE(function(n)
+    local hot = AW_NO_VIRTUALIZE(function(k) return k * 2 end)
+    return hot(n)
+end)
+print(run(21))
+```
+The decision logic, keys and checks stay virtualized and only the heavy part leaves the VM. The native body is readable text, so give it only the data it needs. See [AW_VIRTUALIZE](/obfuscator/macros/virtualization/aw-virtualize).
+
+## Bad usage
+
+### Reading an outer local
+```luau
+local step = 2
+local walk = AW_NO_VIRTUALIZE(function(n)
+    return n * step
+end)
+print(walk(10))
+```
+**Result** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 3: AW_NO_VIRTUALIZE exige função sem upvalues: captura `step`
+```
+Fix: pass the value as a parameter. This version prints `20`.
+```luau
+local step = 2
+local walk = AW_NO_VIRTUALIZE(function(n, k)
+    return n * k
+end)
+print(walk(10, step))
+```
+
+### Wrapping AW_NO_UPVALUES
+```luau
+local SCALE = 3
+local scale = AW_NO_VIRTUALIZE(AW_NO_UPVALUES(function(v) return v * SCALE end))
+print(scale(14))
+```
+**Result** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 2: AW_NO_VIRTUALIZE exige exatamente uma função literal como argumento: `AW_NO_VIRTUALIZE(function ... end)`
+```
+Fix: the two macros do not stack, each takes a function literal. Pass `SCALE` as a parameter instead. This version prints `42`.
+```luau
+local SCALE = 3
+local scale = AW_NO_VIRTUALIZE(function(v, k) return v * k end)
+print(scale(14, SCALE))
+```
+
+### Using AW_ONCESTR in the same script
+```luau
+local key = AW_ONCESTR("token")
+local hot = AW_NO_VIRTUALIZE(function(n) return n + 1 end)
+print(#key, hot(1))
+```
+**Result** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: AW_NO_VIRTUALIZE exige o chunk virtualizado inteiro (VmScope::Chunk): StringMacro
+```
+Fix: `AW_ONCESTR` keeps the file out of the VM. Use [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr) instead. This version prints `5` and `2`.
+```luau
+local key = AW_ENCSTR("token")
+local hot = AW_NO_VIRTUALIZE(function(n) return n + 1 end)
+print(#key, hot(1))
+```
+
+### Calling it as a statement
+```luau
+AW_NO_VIRTUALIZE(function()
+    print("hi")
+end)
+```
+**Result** (build, preset `strong`)
+```txt
+BUILD ERROR
+awve: linha 1: AW_NO_VIRTUALIZE usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)
+```
+Fix: keep the value and call it.
+```luau
+local hello = AW_NO_VIRTUALIZE(function()
+    print("hi")
+end)
+hello()
+```
+
+## Rules
+- The function cannot read or write a local declared outside it. It may use its own parameters, its own locals and loops, and globals (`print`, `math`...). The message names the variable.
+- The body stays as Luau text in the output. Use it only on functions that hold no secret.
+- The whole file must run in the VM. If the script mentions `setfenv`, uses `getfenv` other than as `getfenv()`, `getfenv(0)` or `getfenv(1)`, or uses [AW_ONCESTR](/obfuscator/macros/encrypted-constants/aw-oncestr), the build fails.
+- The value of the call must be used.
+- One call cannot be inside another, also with different aliases.
+- Without a VM (`AW_ATTRIBUTES(AW_VM(NONE))`) the call is replaced by the function itself and the script runs the same.
+- There is no `AW_VM(NONE)` per function. Use this macro.
+- With an alias, messages carry the name you wrote, for example ``LPH_JIT exige função sem upvalues: captura `x` ``.
+
+## Errors
+Most messages start with `linha N:`, the line of the problem. `NAME` is the name you wrote (`AW_NO_VIRTUALIZE`, `LPH_NO_VIRTUALIZE`, `LPH_JIT` or `LPH_JIT_MAX`).
+
+| Message | When |
+|---|---|
+| ``NAME exige função sem upvalues: captura `x` `` | The function reads or writes the outer local `x`. |
+| ``NAME exige exatamente uma função literal como argumento: `NAME(function ... end)` `` | The argument is not one function literal (a name, nothing, two arguments, a string, a table, another macro). |
+| `NAME usado como instrução: a função seria descartada (regra: o valor da chamada tem de ser usado)` | The call is alone on a line. |
+| `NAME não pode ficar dentro de outra NAME (regra: uma chamada por vez)` | One call inside another. |
+| ``NAME usado fora de chamada direta (regra: só `NAME(function ... end)`)`` | The name used as a value (`local w = AW_NO_VIRTUALIZE`), or `.x` after the name or after the call. |
+| `AW_NO_VIRTUALIZE exige o chunk virtualizado inteiro (VmScope::Chunk): REASON` | The file could not go whole into the VM. Always says `AW_NO_VIRTUALIZE`, whatever alias you wrote. |
+
+`REASON` is one of:
+
+| Reason | When |
+|---|---|
+| `Setfenv` | The script mentions `setfenv`. |
+| `Getfenv` | The script names `getfenv` in any form other than `getfenv()`, `getfenv(0)` or `getfenv(1)`: a higher level, a function or variable argument, `getfenv` as a value, or the string `"getfenv"`. |
+| `StringMacro` | The script uses `AW_ONCESTR`. |
+| `Unsupported` | The file uses a construct the VM does not model. |
+
+## See also
+- [AW_VIRTUALIZE](/obfuscator/macros/virtualization/aw-virtualize)
+- [AW_NO_UPVALUES](/obfuscator/macros/virtualization/aw-no-upvalues)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [LPH compatibility](/obfuscator/macros/lph-compatibility)

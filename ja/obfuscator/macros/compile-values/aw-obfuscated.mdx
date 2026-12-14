@@ -1,0 +1,203 @@
+---
+title: "AW_OBFUSCATED"
+description: "スクリプトが難読化されている間は true になり、テスト専用のコードを最終ビルドから取り除けます。"
+order: 10
+---
+
+```luau
+boolean AW_OBFUSCATED
+```
+ビルド時に `true` に置き換えられ、`if AW_OBFUSCATED then` では不要な分岐が削除されます。エイリアス: `LPH_OBFUSCATED`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum(4 つすべてで使用でき、結果も同じです)。
+
+## 引数
+
+なし。名前は括弧を付けずに書きます。
+
+## 戻り値
+
+難読化されたスクリプトでは `true` です。難読化しない場合、この名前は誰も設定していないグローバルなので `nil` になります。
+
+## 使用例
+
+### 難読化せずに実行するためのshim ブロック
+スクリプトを通常の Luau でテストするとき、そこで使うマクロの通常版が必要な場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+    print("running without obfuscation")
+end
+
+print(AW_ENCSTR("hello"))
+```
+```txt output Output (preset strong)
+hello
+```
+
+</Tab>
+</Tabs>
+
+`if` ブロック全体がビルドから削除されるため、メッセージも通常版の `AW_ENCSTR` も出力には含まれません。
+
+### ビルドごとに設定を切り替える
+テスト用の設定とリリース用の設定を 1 つのファイルで管理する場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local config
+if AW_OBFUSCATED then
+    config = { log = false, name = "release" }
+else
+    config = { log = true, name = "dev" }
+end
+
+print(config.name, config.log)
+```
+```txt output Output (preset strong)
+release	false
+```
+
+</Tab>
+</Tabs>
+
+### 式の中で
+`if` ではなく、関数内で値としてフラグが必要な場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function buildTag(name)
+    return name .. (AW_OBFUSCATED and " [protected]" or " [dev]")
+end
+
+print(buildTag("loader"))
+print(tostring(AW_OBFUSCATED))
+```
+```txt output Output (preset strong)
+loader [protected]
+true
+```
+
+</Tab>
+</Tabs>
+
+この場合、名前が `true` に置き換わるだけです。何も削除されず、`or " [dev]"` の部分も出力に残ります。
+
+## 推奨される使い方
+
+### shimは通常の `if not AW_OBFUSCATED then` に置く
+
+```luau
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+end
+```
+この形式(および `if AW_OBFUSCATED then ... else ... end`)だけが不要な分岐を削除するため、shimがビルドに影響を与えることはありません。
+
+### shimの名前はグローバルとして代入する
+
+```luau
+if not AW_OBFUSCATED then
+    AW_LINE = 0
+end
+```
+ブロックはビルドから削除されるので、そこではマクロの名前は未使用のままです。ブロック内の `local` はその `end` で有効範囲が終わるため、ブロックより下のコードには通常版が存在しなくなります。
+
+## 避けるべき使い方
+
+### `local` でデフォルト値を与える
+
+```luau
+local AW_OBFUSCATED = AW_OBFUSCATED or false
+
+print("obfuscated:", AW_OBFUSCATED)
+```
+`local` によって、その名前はファイル全体でユーザーのものになり、マクロは機能しなくなります。そのため、難読化されたスクリプトは次のように出力します。
+```txt
+obfuscated:	false
+```
+修正方法: `AW_OBFUSCATED` を宣言したり代入したりしないでください。難読化しない場合は最初から `nil` で、`if` は `nil` を偽として扱います。
+
+### shim ブロックに `elseif` を加える
+
+```luau
+local DEBUG = false
+
+if not AW_OBFUSCATED then
+    AW_ENCSTR = function(s) return s end
+elseif DEBUG then
+    print("debug build")
+end
+
+print(AW_ENCSTR("token-123"))
+```
+`elseif` を含む `if` は簡略化されません。代入が出力に残るため、`AW_ENCSTR` はユーザー自身のグローバルとして扱われて展開されず、それを設定する分岐も実行されません。難読化されたスクリプトは 9 行目で Luau のエラー `attempt to call a nil value` により失敗します(メッセージには実行時の一時ファイルのパスとスタックトレースも含まれ、実行のたびに変わります)。
+
+修正方法: shim ブロックは `if not AW_OBFUSCATED then ... end` のままにし、`elseif DEBUG` の判定は別の `if` に移してください。
+
+### 呼び出し形式で書く
+
+```luau
+if AW_OBFUSCATED() then
+    print("protected")
+end
+```
+名前は `true` に置き換えられますが、`true()` は有効な Luau ではありません。
+```txt
+BUILD ERROR
+awve: falha ao analisar o Luau: error occurred while creating ast: unexpected token `(`. (starting from line 1, character 8 and ending on line 1, character 9)
+additional information: expected `then` after condition
+```
+修正方法: `if AW_OBFUSCATED then` と書いてください。
+
+### 名前を綴り間違える
+
+```luau
+if AW_OBFUSCATE then
+    print("protected")
+end
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_OBFUSCATE não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)
+```
+修正方法: `AW_OBFUSCATED` と書いてください。未知の `AW_` の名前はエラーになり、黙って `nil` になることはありません。
+
+## ルール
+
+- 不要な分岐が削除されるのは、`if AW_OBFUSCATED then ... end`、`if AW_OBFUSCATED then ... else ... end`、およびそれらに `not` を付けた形だけです。名前や `not` を括弧で囲んでも構いません。
+- 有効な分岐は `do ... end` ブロックとして残るため、その中の local はブロック内に限定されます。
+- 入れ子になった `if AW_OBFUSCATED` ブロックは、外側から順に解決されます。ファイル内のどこでも、関数の中でも動作します。
+- `elseif` を使った場合や、それ以外の式(`AW_OBFUSCATED and x`)では、名前が `true` に置き換わるだけで、何も削除されません。
+- ファイル内のどこかに `local AW_OBFUSCATED` や `AW_OBFUSCATED` への代入があると、その名前はファイル全体でユーザーのものになります。
+- 行番号はずれません。削除された分岐の改行は残るため、その下の `AW_LINE` やエラーの行番号は正しいままです。
+
+## エラー
+
+このマクロ固有のメッセージはありません。次のメッセージは、誤った使い方をした場合に発生します。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| `falha ao analisar o Luau: ...` | 呼び出し形式(`AW_OBFUSCATED()`)で書いた場合。名前が `true` に置き換えられ、結果が有効な Luau になりません。続く部分はパーサーのメッセージです。行番号はユーザーのファイルのものですが、文字位置は名前が置き換えられた後のコードで数えられます。 |
+| `NAME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | `AW_` または `LPH_` プレフィックスの名前を綴り間違えた場合。`NAME` は書いた名前です。 |
+
+## 関連項目
+
+- [マクロ](/obfuscator/macros): shim ブロックの全体。
+- [AW_LINE](/obfuscator/macros/compile-values/aw-line)
+- [AW_VERSION](/obfuscator/macros/compile-values/aw-version)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)

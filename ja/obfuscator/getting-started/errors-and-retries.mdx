@@ -1,0 +1,148 @@
+---
+title: "エラーとリトライ"
+description: "エラーの形式、リトライすべきエラー、接続が切れたときの対処。"
+order: 50
+---
+
+## エラーの形式
+
+```json
+{ "error": "readable message", "code": "stable code" }
+```
+
+- 対処の判断には、HTTP ステータスと `code` を使ってください。`error` のテキストは変更される可能性があるため、これに依存しないでください。
+- 課金後に発生したエラーには、`job_id`、`status: "failed"`、そして金額がすでに戻っている場合は `refunded: true` も含まれます。
+
+すべてのコードは [Error code](/obfuscator/api/enum/error-code)にあります。エラー本文については [Error](/obfuscator/api/object/error)を参照してください。
+
+| ステータス | コード | 課金されるか | 対処 |
+|---|---|---|---|
+| `400` | なし または `22023` | いいえ | リクエストを修正する、ジョブ ID を確認する、または再度難読化する（結果は 24 時間保持されます） |
+| `401` | なし または `28000` | いいえ | キーを送信する、またはキーを作成・再生成する |
+| `402` | `AW402` | いいえ | クォータの更新を待つ、クレジットを追加する、またはプランをアップグレードする |
+| `403` | `42501` または `AW403` | いいえ | 該当スコープのキーを作成する、または対象のプリセットを使う、あるいはクレジットを追加する |
+| `404` | なし | いいえ | URL を確認する（`https://api.anotherware.net/obf/v1` で始まる必要があります） |
+| `413` | なし | スクリプトの場合は課金されず、結果の場合は返金されます | スクリプトを分割する、またはより軽いプリセットを使う |
+| `422` | なし | 返金されます | 示された行の構文エラーを修正する |
+| `429` | `53400` または `AW429` | いいえ | 次の分になるまで、またはジョブが完了するまで待つ |
+| `500` | なし | 台帳を確認してください | リトライする。繰り返す場合はサポートに連絡する |
+| `502`、`503`、`504` | なし | 返金されます | リトライする |
+
+例外は、`não foi possível fechar o job` を伴う `503`（課金は 3 分以内に自動的に戻ります）と、レスポンスなしで接続が切れた場合（下記）です。
+
+## リトライすべきエラー
+
+| ステータス | リトライするか | 方法 |
+|---|---|---|
+| `429`（`53400`） | する | 次の分まで待ちます。 |
+| `429`（`AW429`） | する | 数秒待ちます。 |
+| `502`、`503`、`504` | する | 1 秒、2 秒、4 秒…と待ち、4 回試行したら止めます。 |
+| `400`、`401`、`402`、`403`、`404`、`413`、`422` | しない | リクエスト、キー、アカウント、またはコードを変更する必要があります。 |
+
+リトライしてよいエラーでは、課金が発生していない（`429`）か、返金されている（`502`、`503`、`504`）ため、安全です。二重に支払うことはありません。
+
+<Tabs>
+<Tab value="JavaScript">
+
+```js
+async function withRetry(fn, attempts = 4) {
+  for (let i = 0; ; i++) {
+    const r = await fn();
+    if (![429, 502, 503, 504].includes(r.status) || i + 1 >= attempts) return r;
+    await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i)); // 1 s, 2 s, 4 s
+  }
+}
+```
+
+</Tab>
+<Tab value="Python">
+
+```py
+import time
+
+def with_retry(fn, attempts=4):
+    for i in range(attempts):
+        status, body = fn()
+        if status not in (429, 502, 503, 504) or i + 1 == attempts:
+            return status, body
+        time.sleep(2 ** i)  # 1 s, 2 s, 4 s
+```
+
+</Tab>
+</Tabs>
+
+`429` の場合は、次の分になるまで待ちます（`AW429` の場合は約 3 秒）。
+
+```js
+if (r.status === 429) {
+  const { code } = await r.json();
+  const wait = code === "53400" ? (60 - new Date().getSeconds()) * 1000 : 3000;
+  await new Promise((ok) => setTimeout(ok, wait));
+  // try again
+}
+```
+
+<Callout type="info" title="注記">
+アカウントが同時に受け付けるジョブは 2 つまでです。ファイルは並列ではなく、1 つずつ送信してください。
+</Callout>
+
+`504` が繰り返される場合は、より軽いプリセットか、より小さいスクリプトを使ってください。`500` が繰り返される場合は、`job_id` があればそれを添えてサポートに連絡してください。
+
+<Callout type="warn" title="ジョブを閉じられない 503 に注意">
+レスポンスに `job_id` が含まれ、`refunded` が含まれていない場合は、すぐに `POST` を再送しないでください。3 分待ってからジョブを確認し、二重に支払わないようにします。
+</Callout>
+
+## レスポンスなしで接続が切れた場合
+
+`POST` をむやみに再送しないでください。二重に支払う可能性があります。
+
+<Steps>
+<Step>
+
+### 台帳を確認する
+
+```shell
+curl "https://api.anotherware.net/obf/v1/usage" -H "Authorization: Bearer $AW_KEY"
+```
+
+`ledger` の先頭の項目を見ます。
+
+</Step>
+<Step>
+
+### ジョブを探す
+
+`job_id` を持つ最近の `quota` または `debit` があれば、そのジョブを照会します。
+
+```shell
+curl "https://api.anotherware.net/obf/v1/jobs/$JOB_ID" -H "Authorization: Bearer $AW_KEY"
+```
+
+</Step>
+<Step>
+
+### ステータスで判断する
+
+- `completed`: `GET /obf/v1/jobs/ID/result` でダウンロードします。再度の支払いは発生しません。
+- `failed`: 課金は戻っています。再送して構いません。
+- `processing` が 3 分を超えている場合: もう一度照会します。`failed` になり、課金が戻ります。
+
+</Step>
+</Steps>
+
+```js
+const H = { Authorization: `Bearer ${process.env.AW_KEY}` };
+const API = "https://api.anotherware.net/obf/v1";
+
+const usage = (await (await fetch(`${API}/usage`, { headers: H })).json()).data;
+const last = usage.ledger.find((m) => (m.kind === "quota" || m.kind === "debit") && m.job_id);
+if (last) {
+  const job = (await (await fetch(`${API}/jobs/${last.job_id}`, { headers: H })).json()).data;
+  if (job.status === "completed") {
+    const res = (await (await fetch(`${API}/jobs/${job.id}/result`, { headers: H })).json()).data;
+    console.log(res.output);
+  }
+}
+```
+
+[Job status](/obfuscator/api/enum/job-status)を参照してください。次へ: [制限](/obfuscator/getting-started/limits)。

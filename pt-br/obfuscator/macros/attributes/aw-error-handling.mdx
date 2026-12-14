@@ -1,0 +1,207 @@
+---
+title: "AW_ERROR_HANDLING"
+description: "Escolhe se os erros lançados no código virtualizado trazem a linha do seu arquivo fonte."
+order: 80
+---
+
+```luau
+void AW_ERROR_HANDLING(enabled: boolean)
+```
+Atributo de arquivo, escrito dentro de [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes): com `true`, um erro lançado no código virtualizado traz a linha do seu arquivo fonte. Aliases: nenhum; o nome continua `AW_ERROR_HANDLING` também dentro de `LPH_ATTRIBUTES`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (os quatro aceitam). O padrão dos quatro é `true`; com `false` a linha da mensagem muda conforme o preset.
+
+## Argumentos
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| enabled | `true` ou `false`, sem aspas | `"true"`, `1`, `TRUE` e `nil` dão erro. |
+
+## Retorno
+
+Nada. A escolha substitui o padrão do job no build inteiro.
+
+## Exemplos
+
+### Manter os seus números de linha nos erros
+Você quer mensagens de erro que apontem para o seu próprio arquivo, como no Luau comum. O erro é lançado na linha 5.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_ERROR_HANDLING(true))
+local a = 1
+
+local function boom()
+    error("boom")
+end
+
+local ok, e = pcall(boom)
+print((string.gsub(e, "^.*:(%d+): ", "line %1: ")))
+```
+```txt output Saída (preset strong)
+line 5: boom
+```
+
+</Tab>
+</Tabs>
+
+O `gsub` só tira o nome do chunk antes da linha, que é o caminho do arquivo que roda.
+
+### Esconder os seus números de linha
+Quem vê as mensagens não deve descobrir a estrutura do seu fonte.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_ERROR_HANDLING(false))
+local a = 1
+
+local function boom()
+    error("boom")
+end
+
+local ok, e = pcall(boom)
+print((string.gsub(e, "^.*:(%d+): ", "line %1: ")))
+```
+
+Com o preset `strong`, o script ofuscado imprime `line N: boom`, em que `N` é uma linha do arquivo ofuscado (onde a VM lançou o erro), não 5; `N` muda com o preset e com o build.
+
+</Tab>
+</Tabs>
+
+### Junto com AW_PRESET
+O arquivo fixa o nível de proteção e as linhas dos erros, qualquer que seja o pedido do job.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE), AW_ERROR_HANDLING(false))
+local a = 1
+
+local function boom()
+    error("boom")
+end
+
+local ok, e = pcall(boom)
+print((string.gsub(e, "^.*:(%d+): ", "line %1: ")))
+```
+
+Com o preset `strong`, o script ofuscado imprime `line N: boom`, com `N` uma linha do arquivo ofuscado, não 5. Os dois atributos valem, em qualquer ordem.
+
+</Tab>
+</Tabs>
+
+## Bom uso
+
+### Deixe o padrão enquanto testa
+
+```luau
+AW_ATTRIBUTES(AW_ERROR_HANDLING(true))
+```
+`true` já é o padrão de todos os presets, então os erros apontam para as suas linhas sem atributo nenhum. Escreva só para deixar a escolha explícita.
+
+### Desligue nos builds que você distribui
+
+```luau
+AW_ATTRIBUTES(AW_ERROR_HANDLING(false))
+```
+As mensagens vistas pelos usuários passam a trazer linhas do arquivo ofuscado em vez das suas.
+
+### Deixe no contêiner do arquivo com as outras opções do arquivo
+
+```luau
+AW_ATTRIBUTES(AW_PRESET(SECURE), AW_ERROR_HANDLING(false))
+```
+A tabela de linhas é uma por build, então o arquivo é o único lugar para ele.
+
+## Mau uso
+
+### Escrever em uma função
+
+```luau
+local function risky()
+    AW_ATTRIBUTES(AW_ERROR_HANDLING(false))
+    error("boom")
+end
+
+print(pcall(risky))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 2: AW_ERROR_HANDLING por função não existe: a tabela de linhas é uma por build; declare no escopo do arquivo
+```
+Correção: passe para o contêiner do arquivo.
+
+### Usar num arquivo sem a VM
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE), AW_ERROR_HANDLING(true))
+
+print(pcall(error, "boom"))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_ERROR_HANDLING(true) exige um modo com VM: o código nativo reporta as linhas do arquivo emitido, não as do fonte
+```
+Correção: tire um dos dois. O código nativo sempre reporta linhas do arquivo ofuscado, então nenhum dos dois valores pode ser cumprido ali.
+
+### Pôr o valor entre aspas
+
+```luau
+AW_ATTRIBUTES(AW_ERROR_HANDLING("false"))
+
+print(pcall(error, "boom"))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_ERROR_HANDLING aceita exatamente um argumento, true ou false (recebeu "false")
+```
+Correção: `AW_ERROR_HANDLING(false)`, sem aspas.
+
+### Escrever sem o contêiner
+
+```luau
+AW_ERROR_HANDLING(false)
+
+print(pcall(error, "boom"))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_ERROR_HANDLING usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_ERROR_HANDLING(..))`)
+```
+Correção: `AW_ATTRIBUTES(AW_ERROR_HANDLING(false))`.
+
+## Regras
+
+- Só no arquivo. Em uma função dá erro.
+- Exige a VM. `AW_VM(NONE)` no mesmo arquivo faz dar erro, com `true` e com `false`.
+- Substitui o padrão do job. Junto de [AW_PRESET](/obfuscator/macros/attributes/aw-preset) os dois valem, em qualquer ordem.
+- As linhas nunca mudam de lugar, então com `true` a linha da mensagem é a linha do seu fonte.
+- Sem ofuscar, `AW_ATTRIBUTES` precisa de um shim: veja [Macros](/obfuscator/macros).
+
+## Erros
+
+Toda mensagem começa com `linha N: `.
+
+| Mensagem | Quando |
+|---|---|
+| `AW_ERROR_HANDLING aceita exatamente um argumento, true ou false (recebeu X)` | Qualquer outro argumento; `X` é o que você escreveu. |
+| `AW_ERROR_HANDLING por função não existe: a tabela de linhas é uma por build; declare no escopo do arquivo` | Escrito no contêiner de uma função. |
+| `AW_ERROR_HANDLING(true) exige um modo com VM: o código nativo reporta as linhas do arquivo emitido, não as do fonte` | O arquivo tem `AW_VM(NONE)`. Com `false` a mensagem diz `AW_ERROR_HANDLING(false)`. |
+| `` AW_ERROR_HANDLING exige argumentos entre parênteses (`AW_ERROR_HANDLING(..)`) `` | `AW_ERROR_HANDLING()`. |
+| `` AW_ERROR_HANDLING usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_ERROR_HANDLING(..))`) `` | Escrito solto, fora do contêiner. |
+
+## Veja também
+
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_PRESET](/obfuscator/macros/attributes/aw-preset)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [AW_LINE](/obfuscator/macros/compile-values/aw-line)

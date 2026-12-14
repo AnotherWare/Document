@@ -1,0 +1,216 @@
+---
+title: "AW_ASSUME"
+description: "Troca uma leitura pelo literal que você promete que ela vale, e o resultado nunca faz a leitura."
+order: 10
+---
+
+```luau
+any AW_ASSUME(read: name | indexed name, value: literal)
+```
+Devolve `value` e tira `read` do resultado: uma promessa de que a leitura vale esse valor. Apelidos: `LPH_ASSUME`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (os quatro aceitam, com o mesmo resultado).
+
+## Argumentos
+
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| read | nome, ou nome seguido de `.campo`, `["texto"]` ou `[número]` | A leitura sobre a qual você faz a promessa. Ela nunca é avaliada no resultado. Sem chamadas, operadores, parênteses nem macros. |
+| value | literal numérico (pode ter `-` na frente), literal de string, `true`, `false` ou `nil` | O valor que você promete que `read` tem. |
+
+## Retorno
+
+`value`, escrito como literal no resultado. Um número negativo mantém o sinal em qualquer expressão (`10 - AW_ASSUME(x, -5)` vale `15`). Sem ofuscar, o nome vale `nil`: adicione o atalho de [Macros](/obfuscator/macros).
+
+<Callout type="warn" title="Uma promessa errada muda o programa">
+A leitura some do resultado. Se ela fosse valer outra coisa, ou dar erro, o script ofuscado se comporta diferente do código-fonte.
+</Callout>
+
+## Exemplos
+
+### Uma configuração que só existe no desenvolvimento
+O valor vem de uma tabela que o seu ambiente de desenvolvimento tem e o script publicado não tem.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+-- Settings exists only in the dev environment; the release build never reads it.
+if AW_ASSUME(Settings.Debug, false) then
+    print("debug build")
+else
+    print("release build")
+end
+
+print("max players:", AW_ASSUME(Settings.Limits["players"], 16))
+```
+```txt output Saída (preset strong)
+release build
+max players:	16
+```
+
+</Tab>
+</Tabs>
+
+`Settings` não existe quando o script ofuscado roda. Nada dá erro, porque as leituras sumiram.
+
+### Dentro de uma expressão
+O valor prometido é usado com uma chamada de método, um operador ou uma potência.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function banner(name)
+    return AW_ASSUME(Build.prefix, "app"):upper() .. "/" .. name
+end
+
+print(banner("login"))
+print(10 - AW_ASSUME(Build.offset, -5))
+print(AW_ASSUME(Build.scale, -2) ^ 2)
+```
+```txt output Saída (preset strong)
+APP/login
+15
+4
+```
+
+</Tab>
+</Tabs>
+
+### Com um atalho
+O script também roda sem ofuscar, e aí o atalho faz a leitura de verdade.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+if not AW_OBFUSCATED then
+    -- unobfuscated runs make the real read
+    AW_ASSUME = function(value) return value end
+end
+
+local config = { region = "eu" }
+print("region:", AW_ASSUME(config.region, "eu"))
+```
+```txt output Saída (preset strong)
+region:	eu
+```
+
+</Tab>
+</Tabs>
+
+O bloco de atalhos é apagado no build, então a atribuição dele não torna `AW_ASSUME` um nome seu. Sem ofuscar, o atalho devolve `config.region`, que também é `"eu"`.
+
+## Bom uso
+
+### Prometa só valores fixos para o build inteiro
+
+```luau
+print("max players:", AW_ASSUME(Settings.Limits["players"], 16))
+```
+A promessa precisa valer toda vez que a linha roda. Um valor que muda durante a execução (entrada do jogador, hora, estado) não serve aqui.
+
+### Mantenha um atalho que devolve a leitura real
+
+```luau
+if not AW_OBFUSCATED then
+    -- unobfuscated runs make the real read
+    AW_ASSUME = function(value) return value end
+end
+```
+A execução sem ofuscar usa o valor real. Se ela imprimir algo diferente da execução ofuscada, a promessa está errada.
+
+## Mau uso
+
+### Uma promessa que não é verdade
+
+```luau
+local config = { mode = "debug" }
+
+if AW_ASSUME(config.mode, "release") == "release" then
+    print("release mode")
+else
+    print("other mode")
+end
+```
+O build aceita, e a leitura vira `"release"`, mesmo com `config.mode` valendo `"debug"`:
+```txt
+release mode
+```
+Correção: prometa o valor que a leitura tem de verdade, ou não use `AW_ASSUME` nessa leitura.
+
+### Uma chamada como leitura
+
+```luau
+local function getVersion() return 3 end
+
+print(AW_ASSUME(getVersion(), 3))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 3: AW_ASSUME exige uma leitura sem efeitos (nome ou índices) e um literal: `AW_ASSUME(a.b["c"], <número, string, true, false ou nil>)`; sem chamadas, operadores nem macros aninhadas
+```
+Correção: `AW_ASSUME` só remove leituras simples. Se a chamada deve sumir, escreva o literal `3` você mesmo. Se ela precisa rodar, chame sem a macro.
+
+### Um índice por variável
+
+```luau
+local limits = { players = 16 }
+local key = "players"
+
+print(AW_ASSUME(limits[key], 16))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 4: AW_ASSUME exige uma leitura sem efeitos (nome ou índices) e um literal: `AW_ASSUME(a.b["c"], <número, string, true, false ou nil>)`; sem chamadas, operadores nem macros aninhadas
+```
+Correção: indexe com um literal: `AW_ASSUME(limits["players"], 16)` ou `AW_ASSUME(limits.players, 16)`.
+
+### A chamada sozinha em uma linha
+
+```luau
+local config = { ready = true }
+
+AW_ASSUME(config.ready, true)
+print("started")
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 3: AW_ASSUME não pode ser uma instrução sozinha: o resultado é um literal, que não é uma instrução
+```
+Correção: use o valor, por exemplo `if AW_ASSUME(config.ready, true) then`, ou apague a linha.
+
+## Regras
+
+- `read` é um nome, com ou sem índices `.campo`, `["texto"]` ou `[número]`. Chamadas, operadores, parênteses, índice por variável ou um nome de macro como base são erro de build.
+- `value` é um literal: número (com ou sem `-`), string, `true`, `false` ou `nil`.
+- Exatamente dois argumentos, entre parênteses.
+- A chamada não pode ser uma instrução sozinha. Com um sufixo pode: `AW_ASSUME(a, "x"):upper()` sozinho em uma linha é aceito.
+- Uma chamada espalhada em várias linhas deixa cada linha seguinte onde estava.
+- Se o script declara ou atribui `AW_ASSUME` em qualquer lugar, o nome é seu no arquivo inteiro. A atribuição dentro de um bloco de atalhos apagado não conta.
+- Não é aceita dentro de uma função de [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc).
+
+## Erros
+
+O motor escreve `linha N:` (a linha no seu arquivo) antes de cada mensagem. Com `LPH_ASSUME`, a mensagem cita `LPH_ASSUME`.
+
+| Mensagem | Quando |
+|---|---|
+| ``AW_ASSUME exige uma leitura sem efeitos (nome ou índices) e um literal: `AW_ASSUME(a.b["c"], <número, string, true, false ou nil>)`; sem chamadas, operadores nem macros aninhadas`` | `read` não é uma leitura simples, `value` não é um literal, não são dois argumentos, ou a chamada não tem parênteses (`AW_ASSUME "a"`). |
+| `AW_ASSUME não pode ser uma instrução sozinha: o resultado é um literal, que não é uma instrução` | A chamada está sozinha como instrução. |
+| `AW_ASSUME não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | O nome é lido como valor (`local f = AW_ASSUME`) ou indexado logo depois da chamada (`AW_ASSUME(a, 1).x`). |
+| ``AW_ENCFUNC contém a macro AW_ASSUME: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)`` | A chamada está dentro de uma função de `AW_ENCFUNC`. |
+
+## Veja também
+
+- [AW_OPAQUE](/obfuscator/macros/compiler-control/aw-opaque)
+- [AW_REWRITE](/obfuscator/macros/compiler-control/aw-rewrite)
+- [AW_OBFUSCATED](/obfuscator/macros/compile-values/aw-obfuscated)
+- [Macros](/obfuscator/macros): o bloco de atalhos.
+- [Compatibilidade LPH](/obfuscator/macros/lph-compatibility)

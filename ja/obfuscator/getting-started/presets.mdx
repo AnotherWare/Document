@@ -1,0 +1,152 @@
+---
+title: "プリセット"
+description: "4 つの保護レベルの内容と、選び方を説明します。"
+order: 40
+---
+
+プリセットは保護レベルです。リクエストごとに、`preset` フィールドで 1 つ選びます。[Preset](/obfuscator/api/enum/preset)を参照してください。
+
+| | `minimum` | `balanced` | `strong` | `maximum` |
+|---|---|---|---|---|
+| 独自の仮想マシン上でコードを実行 | あり | あり | あり | あり |
+| 変数名の置き換え | あり | あり | あり | あり |
+| 命令の暗号化 | あり | あり | あり | あり |
+| 変更・整形・解析された場合に実行を拒否 | あり | あり | あり | あり |
+| 文字列を 1 つずつ暗号化 | 暗号化パッケージ内のみ | あり | あり（個別のキーで分割） | あり（最高レベル） |
+| プログラムフローの撹乱 | なし | なし | あり | あり |
+| グローバル環境の隠蔽 | なし | なし | あり | あり |
+| 同一スクリプト内の 4 種類のインタープリター | なし | なし | なし | あり |
+| 消費するクォータ | 1 | 1 | 1 | 2 |
+| 単体クレジットでの料金 | US$ 0.05 | US$ 0.10 | US$ 0.20 | US$ 0.50 |
+
+結果について知っておくべきこと:
+
+- 難読化されたスクリプトは、仮想マシンを含むため、元のスクリプトよりかなり大きくなります。プリセットが強いほど、結果は大きくなります。
+- 通常のスクリプトでは、パフォーマンスは良好に保たれます。非常に重いループは、仮想マシン方式の難読化の常として、速度が低下します。
+- `source`、プリセット、`seed` が同じであれば、どのプリセットでも同じ出力になります。`seed` を指定しない場合は、実行のたびに結果が異なります。[再現可能なシード](/obfuscator/recipes/repeatable-seed)を参照してください。
+
+### minimum
+
+最も軽いレベルです。テストや、機密性のあるテキストを含まない単純なスクリプト向けです。
+
+- コードを独自の仮想マシン上で実行します。
+- ローカル変数名を置き換えます。
+- 命令を暗号化します。
+- スクリプトは、変更・整形・解析されると実行を拒否します。
+- 文字列は暗号化パッケージ内でのみ保護されます。1 つずつの暗号化は行いません。
+
+含まれないもの: フローの撹乱、グローバル環境の隠蔽、4 種類のインタープリター。クォータ: 1。クレジット: US$ 0.05 にサイズ料金を加算。クォータのあるすべてのプランが対象です。
+
+```shell
+curl -X POST "https://api.anotherware.net/obf/v1/jobs" \
+  -H "Authorization: Bearer $AW_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source": "print(\"test\")", "preset": "minimum"}'
+```
+
+### balanced
+
+`minimum` のすべてに加え、文字列を 1 つずつ暗号化します。メッセージ、アドレス、名前など、公開したくないテキストを含むスクリプトに適しています。含まれないもの: フローの撹乱、グローバル環境の隠蔽、4 種類のインタープリター。
+
+クォータ: 1。クレジット: US$ 0.10 にサイズ料金を加算。クォータのあるすべてのプランが対象です。
+
+```json
+{
+  "source": "local url = \"https://example.com/api\"\nprint(url)",
+  "preset": "balanced",
+  "seed": 2026
+}
+```
+
+### strong
+
+`balanced` のすべてに加え、次の機能があります。
+
+- 文字列を、それぞれ個別のキーを持つ断片に分けて暗号化します。
+- プログラムフローを撹乱します。
+- グローバル環境を隠蔽します。
+
+販売または配布するスクリプトに推奨のプリセットです。クォータ: 1。クレジット: US$ 0.20 にサイズ料金を加算。クォータのあるすべてのプランが対象です（Basic、Starter、Pro、Elite が対象とする最も強いプリセットです）。
+
+<Tabs>
+<Tab value="curl">
+
+```shell
+curl -X POST "https://api.anotherware.net/obf/v1/jobs" \
+  -H "Authorization: Bearer $AW_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source": "print(\"hi\")", "preset": "strong", "seed": 7}'
+```
+
+</Tab>
+<Tab value="JavaScript">
+
+```js
+const r = await fetch("https://api.anotherware.net/obf/v1/jobs", {
+  method: "POST",
+  headers: { Authorization: `Bearer ${process.env.AW_KEY}`, "Content-Type": "application/json" },
+  body: JSON.stringify({ source: 'print("hi")', preset: "strong", seed: 7 }),
+});
+console.log((await r.json()).data.charge);
+```
+
+</Tab>
+<Tab value="Python">
+
+```py
+import json, os, urllib.request
+req = urllib.request.Request(
+    "https://api.anotherware.net/obf/v1/jobs", method="POST",
+    data=json.dumps({"source": 'print("hi")', "preset": "strong", "seed": 7}).encode(),
+    headers={"Authorization": "Bearer " + os.environ["AW_KEY"], "Content-Type": "application/json"})
+print(json.load(urllib.request.urlopen(req))["data"]["charge"])
+```
+
+</Tab>
+</Tabs>
+
+### maximum
+
+`strong` のすべてに加え、同一スクリプト内の 4 種類のインタープリターと、最高レベルの文字列暗号化を備えます。生成により多くの処理が必要なため、クォータを 2 消費します。最も価値の高いコードに使ってください。
+
+クォータ: 2。クレジット: US$ 0.50 にサイズ料金を加算。Medium と Top のクォータが対象です。Basic と、Starter・Pro・Elite のボーナスが対象とするのは `strong` までです。これらのプランで `maximum` を使うには、単体クレジットが必要です。
+
+```json
+{
+  "source": "local function add(a, b)\n  return a + b\nend\nprint(add(2, 3))",
+  "preset": "maximum",
+  "seed": 424242,
+  "minify": false
+}
+```
+
+<Callout type="warn" title="クォータ 2">
+Medium で 65 回中 64 回使用済みの場合、`maximum` は `402` で拒否されます。2 必要ですが、残りは 1 だからです。[課金](/obfuscator/getting-started/billing)を参照してください。
+</Callout>
+
+## プリセットの選び方
+
+| スクリプトが... | 使うプリセット |
+|---|---|
+| テスト用、または単純なもの | `minimum` |
+| 公開したくないテキスト（メッセージ、アドレス、名前）を含む | `balanced` |
+| 販売または配布する | `strong` |
+| 最も価値の高いコード | `maximum` |
+
+- Basic、Starter、Pro、Elite では、`strong` は引き続きクォータから差し引かれます。`maximum` は単体クレジットから差し引かれます。
+- `maximum` が対象のプラン（Medium と Top）では、`maximum` はクォータを 2 消費します。
+- 単体クレジットでは、大きなスクリプトにサイズ料金がかかります。[課金](/obfuscator/getting-started/billing)を参照してください。
+- プリセットが強いほど、結果は大きくなります。結果が 4 MB を超えると（現在のテスト中の値）、API は `413` を返し、課金を返金します。より軽いプリセットを使うか、スクリプトを分割してください。
+
+クォータに応じて選ぶ例です。
+
+```js
+// If the quota covers strong, use strong; otherwise balanced.
+const r = await fetch("https://api.anotherware.net/obf/v1/usage", {
+  headers: { Authorization: `Bearer ${process.env.AW_KEY}` },
+});
+const { quota } = (await r.json()).data;
+const preset = quota.max_preset === "strong" || quota.max_preset === "maximum" ? "strong" : "balanced";
+```
+
+次へ: [エラーとリトライ](/obfuscator/getting-started/errors-and-retries)。

@@ -1,0 +1,174 @@
+---
+title: "Cobrança"
+description: "Como cada ofuscação é paga: cota mensal primeiro, crédito avulso depois."
+order: 30
+---
+
+A cobrança funciona como as assinaturas de assistentes de IA, com uma diferença: o limite é só mensal. Não há limite por dia nem por semana.
+
+## Ordem de cobrança
+
+Para cada ofuscação, a API decide assim:
+
+1. **Cota do mês:** se o preset está coberto pelo seu plano e ainda sobra cota suficiente, sai da cota (`charge.runs`).
+2. **Crédito avulso:** se não, o preço sai do crédito (`charge.cents`).
+3. **Recusa:** se nenhum dos dois cobre, nada é feito e nada é cobrado.
+
+A cobrança acontece antes de chamar o ofuscador. Se a execução falhar, ela volta.
+
+```json
+"charge": { "runs": 1, "cents": 0 }
+```
+
+`runs: 1` saiu da cota. `cents: 0` quer dizer que nada saiu do crédito.
+
+| Situação | Preset | Resultado |
+|---|---|---|
+| Básico, 10 de 25 usados, US$ 0 | `strong` | Sai da cota: `runs: 1, cents: 0` |
+| Básico, 25 de 25 usados, US$ 5,00 | `strong` | Sai do crédito: `runs: 0, cents: 20` |
+| Básico, 25 de 25 usados, US$ 0 | `strong` | `402`, créditos insuficientes |
+| Básico, 3 de 25 usados, US$ 0 | `maximum` | `403`: o Básico só cobre até `strong` e não há crédito |
+| Básico, 3 de 25 usados, US$ 5,00 | `maximum` | Sai do crédito: `runs: 0, cents: 50` |
+| Médio, 64 de 65 usados, US$ 0 | `maximum` | `402`: o `maximum` precisa de 2 e só sobra 1 |
+| Sem assinatura, US$ 1,00 | `balanced` | Sai do crédito: `runs: 0, cents: 10` |
+
+Uma recusa fica assim (Básico, 3 de 25 usados, sem crédito, pedindo `maximum`). Nada foi cobrado. Use um preset coberto (`strong` ou menor) ou coloque crédito.
+
+```json
+{ "error": "preset not in plan", "code": "AW403" }
+```
+
+## Planos e cota
+
+A cota é um número de ofuscações por mês.
+
+| Plano | Ofuscações por mês | Preset mais forte que a cota cobre |
+|---|---|---|
+| Básico | 25 | `strong` |
+| Médio | 65 | `maximum` |
+| Top | 200 | `maximum` |
+
+Bônus mensal de assinantes de outros planos AnotherWare:
+
+| Plano | Ofuscações por mês | Preset mais forte que a cota cobre |
+|---|---|---|
+| Inicial | 5 | `strong` |
+| Pro | 10 | `strong` |
+| Elite | 20 | `strong` |
+
+As duas fontes se somam. O preset mais forte coberto é o maior entre as duas.
+
+- Cada ofuscação gasta 1 da cota. O preset `maximum` gasta 2.
+- A cota zera no primeiro dia de cada mês, à meia-noite UTC (`quota.resets_at`). O que sobrou não passa para o mês seguinte.
+- A cota só cobre presets até o preset mais forte coberto (`quota.max_preset`).
+
+Uma conta com Básico (25) mais o bônus Inicial (5) tem 30 ofuscações por mês, e o preset mais forte coberto é `strong`:
+
+```json
+"quota": {
+  "allowance": 30,
+  "used": 12,
+  "remaining": 18,
+  "max_preset": "strong",
+  "resets_at": "2027-01-01T00:00:00"
+}
+```
+
+Veja [Cota](/obfuscator/api/object/quota).
+
+<Callout type="info" title="Nota">
+Por enquanto, a assinatura e o crédito avulso são liberados pela equipe AnotherWare. Fale com o suporte.
+</Callout>
+
+## Crédito avulso
+
+O crédito avulso é dinheiro na conta: US$ 1 colocado é US$ 1 de uso. Ele não vence e paga qualquer preset, inclusive acima do seu plano. Os valores da API vêm em centavos de dólar (`1500` é US$ 15,00).
+
+| Preset | Preço |
+|---|---|
+| `minimum` | US$ 0,05 |
+| `balanced` | US$ 0,10 |
+| `strong` | US$ 0,20 |
+| `maximum` | US$ 0,50 |
+
+**Taxa de tamanho.** Mais US$ 0,05 a cada 50 KB completos de código enviado. Aqui 1 KB é 1024 bytes, então 50 KB são 51 200 bytes. A taxa vale só no crédito avulso. Na cota, o tamanho não conta. Fórmula, em centavos:
+
+```txt
+preço = preço_do_preset + floor(bytes_do_script / 51200) * 5
+```
+
+| Script | Preset | Conta | Preço |
+|---|---|---|---|
+| 8 KB | `strong` | 20 + 0 x 5 | US$ 0,20 |
+| 50 KB (51 200 bytes) | `strong` | 20 + 1 x 5 | US$ 0,25 |
+| 120 KB | `balanced` | 10 + 2 x 5 | US$ 0,20 |
+| 300 KB | `maximum` | 50 + 6 x 5 | US$ 0,80 |
+
+Um script de 51 199 bytes ainda não completou 50 KB: não paga taxa. Por enquanto, o crédito é liberado pela equipe AnotherWare. Fale com o suporte. O valor entra na conta assim que o pagamento é confirmado e aparece no extrato como `adjust`.
+
+## Devoluções
+
+A API cobra antes de chamar o ofuscador e devolve se a execução falhar.
+
+| Situação | O que acontece |
+|---|---|
+| Erro de sintaxe, tempo esgotado, ofuscador fora do ar ou resultado grande demais | A cobrança volta na hora. A resposta traz `"refunded": true`. |
+| Job preso (por exemplo, a conexão com o ofuscador caiu no meio) | Depois de 3 minutos o job vira `failed` com erro `timeout`, e a cobrança volta. |
+
+- A devolução de um job preso acontece na sua próxima chamada a `POST /obf/v1/jobs` ou `GET /obf/v1/jobs/ID`.
+- Cota devolvida só volta se ainda for o mesmo mês. Crédito em dinheiro volta sempre.
+- Toda cobrança e toda devolução aparecem no extrato.
+
+Resposta `422` por erro de sintaxe:
+
+```json
+{
+  "error": "falha ao analisar o Luau: error occurred while creating ast: unexpected token `(`. (starting from line 3, character 8 and ending on line 3, character 9)\nadditional information: expected `)` to close function call",
+  "job_id": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
+  "status": "failed",
+  "refunded": true
+}
+```
+
+No extrato, aparece um `refund` com o mesmo `job_id`. Se a devolução não apareceu, confira o `ledger` em [Uso](/obfuscator/api/category/usage). Se não estiver lá, fale com o suporte e informe o `job_id`.
+
+## Extrato
+
+O extrato (`ledger`) vem em `GET /obf/v1/usage`: os últimos 50 movimentos, do mais novo para o mais antigo. Todos os campos estão em [Movimento](/obfuscator/api/object/ledger-entry).
+
+| `kind` | O que foi |
+|---|---|
+| `quota` | Ofuscação paga com a cota (`delta_runs` positivo). |
+| `debit` | Ofuscação paga com crédito (`delta_cents` negativo). |
+| `refund` | Devolução de uma ofuscação que falhou (`delta_cents` positivo ou `delta_runs` negativo). |
+| `adjust` | Crédito colocado ou corrigido pela equipe. |
+
+Paga com a cota:
+
+```json
+{ "kind": "quota", "delta_cents": 0, "delta_runs": 1, "balance_after": 1500, "runs_after": 30,
+  "reason": "API ofuscação strong", "job_id": "1f2e…", "run_id": null, "created_at": "2026-12-10T19:31:09+00:00" }
+```
+
+Paga com crédito:
+
+```json
+{ "kind": "debit", "delta_cents": -20, "delta_runs": 0, "balance_after": 1480, "runs_after": 30,
+  "reason": "API ofuscação strong", "job_id": "9d8e…", "run_id": null, "created_at": "2026-12-10T19:35:40+00:00" }
+```
+
+Devolução do crédito acima, porque o job falhou:
+
+```json
+{ "kind": "refund", "delta_cents": 20, "delta_runs": 0, "balance_after": 1500, "runs_after": 30,
+  "reason": "estorno: falha ao analisar o Luau: …", "job_id": "9d8e…", "run_id": null, "created_at": "2026-12-10T19:35:41+00:00" }
+```
+
+Crédito colocado pela equipe:
+
+```json
+{ "kind": "adjust", "delta_cents": 1500, "delta_runs": 0, "balance_after": 1500, "runs_after": 29,
+  "reason": "Crédito avulso", "job_id": null, "run_id": null, "created_at": "2026-12-01T12:00:00+00:00" }
+```
+
+Para calcular um preço antes de enviar, veja [Prever o preço](/obfuscator/recipes/price-preview). Próximo: [Presets](/obfuscator/getting-started/presets).

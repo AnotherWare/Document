@@ -1,0 +1,200 @@
+---
+title: "AW_VM"
+description: "ファイルで使う仮想マシンを選びます。VM なし、ビルド既定の VM、強力な VM から指定できます。"
+order: 20
+---
+
+```luau
+void AW_VM(mode: NONE | DEFAULT | STRONG)
+```
+ファイルで使う仮想マシンを選びます。VM はビルドごとに 1 つです。[AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes) の属性です。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum。
+
+## 引数
+| 引数 | 型 | 説明 |
+|---|---|---|
+| mode | `NONE`、`DEFAULT`、`STRONG` (引用符なし) | 大文字で指定します。`NONE`: ファイルを VM なしでビルドします。`DEFAULT`: リクエストしたビルドをそのまま使います。`STRONG`: `maximum` プリセットの 4 コア VM を使います。 |
+
+## 戻り値
+なし。ビルドがファイルを処理する方法を変更します。
+
+## 例
+### ファイル全体に強力な VM を使う
+リクエストのプリセットに関係なく、最も強力な VM を必要とするファイルの例です。
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG))
+
+local t = {}
+local function mk(k)
+    return function(v) return v * k end
+end
+for k = 1, 4 do
+    t[#t + 1] = mk(k)(k + 1)
+end
+print(table.concat(t, ","))
+```
+```txt output Output (preset strong)
+2,6,12,20
+```
+
+</Tab>
+</Tabs>
+
+### VM を使わないファイル
+通常の Luau として実行する必要があるファイルです。暗号化された文字列は引き続き使えます。
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE))
+
+local greeting = AW_ENCSTR("hello")
+local t = {}
+for i = 1, 3 do
+    t[#t + 1] = greeting .. i
+end
+print(table.concat(t, ","))
+```
+```txt output Output (preset strong)
+hello1,hello2,hello3
+```
+
+</Tab>
+</Tabs>
+
+### 関数内の DEFAULT
+関数内で使えるモードは `DEFAULT` だけで、ビルドは変更されません。
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function area(w, h)
+    AW_ATTRIBUTES(AW_VM(DEFAULT))
+    return w * h
+end
+
+print(area(6, 7))
+```
+```txt output Output (preset strong)
+42
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+### VM はファイルの先頭で 1 回だけ選ぶ
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG))
+```
+VM はビルドごとに 1 つなので、`NONE` と `STRONG` はファイルのコンテナでのみ使えます。
+
+### 特定の関数だけ VM から外すには AW_NO_VIRTUALIZE を使う
+```luau
+local hot = AW_NO_VIRTUALIZE(function(n)
+    return n * 2
+end)
+```
+`AW_VM(NONE)` は関数内では使えません。関数単位で指定するには [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize) を使います。
+
+### NONE はファイルが必要とする場合にだけ使う
+```luau
+AW_ATTRIBUTES(AW_VM(NONE))
+```
+`NONE` はファイルを VM なしでビルドするため、保護が弱くなります。VM がファイルに合わない場合にだけ使ってください。
+
+## 避けるべき使い方
+### 関数内での NONE
+```luau
+local function hot(n)
+    AW_ATTRIBUTES(AW_VM(NONE))
+    return n * 2
+end
+
+print(hot(21))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_VM(NONE) por função: use AW_NO_VIRTUALIZE(function ... end)
+```
+修正: 関数を [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize) で囲みます。
+
+### 小文字のモード
+```luau
+AW_ATTRIBUTES(AW_VM(none))
+
+print("hello")
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_VM(none) não existe: use NONE, DEFAULT ou STRONG
+```
+修正: `AW_VM(NONE)` のように、大文字かつ引用符なしで書きます。
+
+### VM を必要とするマクロと NONE の併用
+```luau
+AW_ATTRIBUTES(AW_VM(NONE))
+
+local limit = AW_ENCNUM(100)
+print(limit)
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 3: AW_ENCNUM exige um modo com VM: fora dela o número ficaria em claro no output
+```
+修正: `AW_VM(NONE)` を削除するか、VM を必要とするマクロを削除します。
+
+### 関数内での STRONG
+```luau
+local function secret(n)
+    AW_ATTRIBUTES(AW_VM(STRONG))
+    return n + 1
+end
+
+print(secret(41))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_VM(STRONG) por função não existe: a VM é uma por build; declare no escopo do arquivo
+```
+修正: `AW_VM(STRONG)` をファイルのコンテナに移します。
+
+## ルール
+- ファイルでは `NONE`、`DEFAULT`、`STRONG` が使えます。関数では何も変更しない `DEFAULT` のみです。
+- 引数は、上記 3 つの名前のうち 1 つを、大文字・引用符なしでちょうど 1 つ指定します。
+- `NONE` にすると、そのファイルでは VM を必要とするマクロ ([AW_ENCNUM](/obfuscator/macros/encrypted-constants/aw-encnum) など) が失敗します。
+- `NONE` は同じコンテナ内の `AW_PRESET` と併用できません。`STRONG` と併用できるのは `AW_PRESET(SECURE)` だけです。
+- `DEFAULT` と `STRONG` には VM を備えたビルドが必要です。4 つのプリセットはすべて VM を備えています。
+
+## エラー
+| メッセージ | 発生条件 |
+|---|---|
+| `AW_VM(FAST) não existe: use NONE, DEFAULT ou STRONG` | 未知のモード、小文字、または引用符付き (メッセージ中のモードは変わります)。 |
+| `AW_VM aceita um só argumento: NONE, DEFAULT ou STRONG (recebeu 2)` | 引数が複数ある (メッセージ中の個数は変わります)。 |
+| `AW_VM(NONE) por função: use AW_NO_VIRTUALIZE(function ... end)` | 関数内で `NONE` を指定している。 |
+| `AW_VM(STRONG) por função não existe: a VM é uma por build; declare no escopo do arquivo` | 関数内で `STRONG` を指定している。 |
+| `AW_VM(DEFAULT) exige um modo com VM: o build recebido não tem VM` | VM なしのビルドで `DEFAULT` または `STRONG` を指定している (メッセージ中のモードは変わります)。4 つのプリセットでは発生しません。 |
+| `AW_PRESET e AW_VM(NONE) se contradizem: um preset roda o código na VM; escolha um dos dois` | 同じコンテナに `AW_PRESET` と `AW_VM(NONE)` がある。 |
+| `AW_PRESET e AW_VM(STRONG) se contradizem: só AW_PRESET(SECURE) mantém a MCVM; escolha SECURE ou um dos dois` | `AW_PRESET(FAST)` または `AW_PRESET(BALANCED)` と `AW_VM(STRONG)` を併用している。 |
+| ``AW_VM exige argumentos entre parênteses (`AW_VM(..)`)`` | `AW_VM()`。 |
+| `AW_VM repetido no mesmo AW_ATTRIBUTES (regra: cada atributo uma vez por contêiner)` | 1 つのコンテナに `AW_VM` が 2 つある。 |
+| ``AW_VM usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_VM(..))`)`` | `AW_VM` がコンテナの外に書かれている。 |
+
+<Callout type="info" title="注記">
+API のエラーでは、メッセージの前に `linha N: ` が付きます。
+</Callout>
+
+## 関連項目
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_PRESET](/obfuscator/macros/attributes/aw-preset)
+- [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize)
+- [Presets](/obfuscator/getting-started/presets)

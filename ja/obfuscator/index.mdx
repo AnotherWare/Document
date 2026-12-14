@@ -1,0 +1,23 @@
+---
+title: "はじめに"
+description: "AnotherWare 難読化 API でできることと、各ドキュメントの案内です。"
+order: 10
+---
+
+AnotherWare 難読化 API は、Luau スクリプトを受け取り、まったく同じ動作をしながら、読み取り・複製・改変が非常に困難なスクリプトに変換して返します。コードは独自の仮想マシン上で動作し、文字列は暗号化され、変数名は置き換えられます。エラーは元と同じ行を指し示します。お客様のコードをサーバー側で実行することはありません。
+
+ベース URL: `https://api.anotherware.net/obf/v1`。リクエストとレスポンスは JSON です。
+
+<Callout type="warn" title="正式公開前">
+このドキュメントの内容はすべてコードとして実装済みで、公開時に有効になります。サイズ・時間・レート制限は現時点のテスト中の値であり、変更される場合があります。
+</Callout>
+
+<Cards>
+  <Card title="はじめに" href="/obfuscator/getting-started" description="3 ステップで最初の難読化を行います" />
+  <Card title="API リファレンス" href="/obfuscator/api" description="すべてのエンドポイント、オブジェクト、列挙型" />
+  <Card title="ターゲット" href="/obfuscator/targets" description="現在は Luau。Roblox Luau、Lua 5.x、LuaJIT は対応予定です" />
+  <Card title="マクロ" href="/obfuscator/macros" description="コード中に記述して難読化を制御するマーカー" />
+  <Card title="レシピ" href="/obfuscator/recipes" description="curl、PowerShell、Node、GitHub Actions、すぐ使えるクライアント" />
+  <Card title="FAQ" href="/obfuscator/faq" description="よくある質問と短い回答" />
+  <Card title="用語集" href="/obfuscator/glossary" description="このドキュメントで使う用語" />
+</Cards>

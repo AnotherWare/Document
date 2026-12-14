@@ -1,0 +1,228 @@
+---
+title: "AW_REWRITE"
+description: "bit32 の演算を、算術演算と他のビット演算を組み合わせた等価な式で計算します。"
+order: 30
+---
+
+```luau
+number AW_REWRITE(op: bit32 call)
+number AW_REWRITE(op: bit32 call, level: string literal)
+```
+`op` の結果を、算術演算と `bit32` 演算を組み合わせた等価な式で計算して返します。別名: `LPH_REWRITE`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum (4 つすべてで使え、結果も同じです)。
+
+## 引数
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| op | `bit32.bxor(a, b)`、`bit32.band(a, b)`、`bit32.bor(a, b)`、`bit32.bnot(a)` のいずれか | 書き換える演算です。オペランドは任意の式にできますが、`bxor`、`band`、`bor` の 2 番目のオペランドを裸の呼び出しにすることと、最後のオペランドを `...` にすることはできません。 |
+| level | `"fast"`、`"standard"`、`"strong"` | 省略可能です。文字列リテラルで指定します。使用する恒等式のセットを選びます。デフォルトは `"standard"` です。 |
+
+## 戻り値
+
+`op` が返すのと同じ数値です。オペランドが 32 ビットのワードではない場合 (負の数、小数、2^32 より大きい値) も同じで、オペランドは先にワードに縮約されます。出力では、呼び出しがオペランドを渡してその場で呼び出される関数に置き換えられます。呼び出しのファイル内での位置によって、そのレベルのセットから恒等式が 1 つ選ばれます。難読化しない状態では、この名前は `nil` です。[マクロ](/obfuscator/macros)にある shim を追加してください。
+
+## 例
+
+### チェックサムのループの中で使う
+`bit32` で書いたハッシュの 1 ステップを、単純な xor として読まれたくない場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function checksum(text)
+    local h = 0
+    for i = 1, #text do
+        h = AW_REWRITE(bit32.bxor(h, (string.byte(text, i))))
+        h = bit32.lrotate(h, 5)
+    end
+    return h
+end
+
+print(checksum("hello"), checksum("hello") == checksum("hello"))
+print(AW_REWRITE(bit32.band(0xF0F0, 0x0FF0)), AW_REWRITE(bit32.bnot(0)))
+```
+```txt output 出力 (プリセット strong)
+3597123040	true
+240	4294967295
+```
+
+</Tab>
+</Tabs>
+
+`string.byte` の呼び出しは最後のオペランドなので、括弧で囲んでいます (下の「避けるべき使い方」を参照してください)。
+
+### レベルを選ぶ
+どのレベルでも、オペランドは左から右へ 1 回ずつ評価され、結果は通常の `bit32` と一致します。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local log = {}
+local function f(name, v)
+    log[#log + 1] = name
+    return v
+end
+
+local fast = AW_REWRITE(bit32.bor(f("a", 5), (f("b", 9))), "fast")
+local strong = AW_REWRITE(bit32.bxor(f("c", 5), (f("d", 9))), "strong")
+print(fast, strong, table.concat(log, ","))
+print(AW_REWRITE(bit32.band(-1, 2 ^ 40 + 3), "strong") == bit32.band(-1, 2 ^ 40 + 3))
+```
+```txt output 出力 (プリセット strong)
+13	12	a,b,c,d
+true
+```
+
+</Tab>
+</Tabs>
+
+### オペランドとして AW_ENCNUM を使う
+キーは暗号化され、それを使う xor は書き換えられます。オペランドの中のマクロは、それ自体が個別に展開されます。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function mask(x)
+    return AW_REWRITE(bit32.bxor(AW_ENCNUM(0x5A5A5A5A), x), "strong")
+end
+
+local m = mask(0x12345678)
+print(m, mask(m))
+```
+```txt output 出力 (プリセット strong)
+1215171618	305419896
+```
+
+</Tab>
+</Tabs>
+
+`AW_ENCNUM(..)` は呼び出しなので、先頭に置いています。最後に置く場合は、他の呼び出しと同じように括弧が必要です。
+
+## 推奨される使い方
+
+### 最後に置く呼び出しは括弧で囲む
+
+```luau
+h = AW_REWRITE(bit32.bxor(h, (string.byte(text, i))))
+```
+裸の呼び出しは、複数の値を返す場合があります。括弧で囲むと値が 1 つだけになり、これがマクロの要求する形です。
+
+### 難読化しない実行のために shim を残す
+
+```luau
+if not AW_OBFUSCATED then
+    AW_REWRITE = function(value) return value end
+end
+
+local a, b = 0xF0F0, 0x0FF0
+print(AW_REWRITE(bit32.bxor(a, b), "strong"))
+```
+shim は、`bit32` がすでに計算した値を受け取り、レベルは無視します。難読化したビルドでも、同じ `65280` が出力されます。
+
+## 避けるべき使い方
+
+### 対象外の演算
+
+```luau
+local x = 3
+print(AW_REWRITE(bit32.lshift(x, 4)))
+```
+```txt output ビルドエラー
+BUILD ERROR
+awve: linha 2: AW_REWRITE não reescreve `bit32.lshift` (formas aceitas: `bit32.bxor(a, b)`, `bit32.band(a, b)`, `bit32.bor(a, b)` ou `bit32.bnot(a)` como primeiro argumento e, opcional, "fast", "standard" ou "strong" como segundo)
+```
+修正: 書き換えられるのは `bxor`、`band`、`bor`、`bnot` だけです。シフトやローテーションは、通常の `bit32` 呼び出しのままにしてください。
+
+### 最後のオペランドが裸の呼び出し
+
+```luau
+local function key() return 0xFF end
+local x = 0x0F
+print(AW_REWRITE(bit32.bxor(x, key())))
+```
+```txt output ビルドエラー
+BUILD ERROR
+awve: linha 3: AW_REWRITE não aceita chamada ou `...` como último operando (pode valer vários valores: coloque entre parênteses) (formas aceitas: `bit32.bxor(a, b)`, `bit32.band(a, b)`, `bit32.bor(a, b)` ou `bit32.bnot(a)` como primeiro argumento e, opcional, "fast", "standard" ou "strong" como segundo)
+```
+修正: `AW_REWRITE(bit32.bxor(x, (key())))` と書きます。
+
+### bit32 という名前のローカル変数
+
+```luau
+local bit32 = bit32
+local a, b = 6, 3
+print(AW_REWRITE(bit32.bxor(a, b)))
+```
+```txt output ビルドエラー
+BUILD ERROR
+awve: linha 3: AW_REWRITE não pode ser usada: o script declara ou atribui `bit32` (formas aceitas: `bit32.bxor(a, b)`, `bit32.band(a, b)`, `bit32.bor(a, b)` ou `bit32.bnot(a)` como primeiro argumento e, opcional, "fast", "standard" ou "strong" como segundo)
+```
+修正: `local bit32` (または代入) を削除し、グローバルの `bit32` を使います。
+
+### 変数で指定したレベル
+
+```luau
+local level = "strong"
+local a, b = 6, 3
+print(AW_REWRITE(bit32.bxor(a, b), level))
+```
+```txt output ビルドエラー
+BUILD ERROR
+awve: linha 3: AW_REWRITE recebeu um segundo argumento que não é um nível literal, ou argumentos demais (formas aceitas: `bit32.bxor(a, b)`, `bit32.band(a, b)`, `bit32.bor(a, b)` ou `bit32.bnot(a)` como primeiro argumento e, opcional, "fast", "standard" ou "strong" como segundo)
+```
+修正: レベルはリテラルで書きます。`AW_REWRITE(bit32.bxor(a, b), "strong")` です。
+
+## ルール
+
+- 最初の引数は、グローバルの `bit32` に対するドット呼び出しです。`bxor`、`band`、`bor` はオペランド 2 つ、`bnot` は 1 つです。コロン呼び出し (`bit32:bxor`)、呼び出しを括弧で囲むこと、`bit32` 以外のテーブルを使うことは、ビルドエラーになります。
+- レベルを指定する場合は、文字列リテラルの `"fast"`、`"standard"`、`"strong"` のいずれかです。
+- `bxor`、`band`、`bor` の 2 番目のオペランドを裸の呼び出しにすることはできず、最後のオペランドを `...` にすることもできません。括弧で囲んでください。`bnot` の唯一のオペランドが裸の呼び出しである場合は受け付けられます。
+- オペランドは、左から右へ 1 回ずつ評価されます。オペランドの中のマクロは展開されます。
+- スクリプトのどこでも `bit32` を宣言または代入してはいけません。
+- 複数行にまたがる呼び出しでも、後続の各行は元の行位置のまま保たれます。
+- スクリプトのどこかで `AW_REWRITE` を宣言または代入すると、その名前はファイル全体でユーザー自身のものになります。削除される shim ブロック内の代入は数えられません。
+- [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc) の関数の内側では使えません。
+
+## エラー
+
+エンジンは、各メッセージの前に `linha N:` (ファイル内の行) を付けます。`LPH_REWRITE` を使った場合、メッセージには `LPH_REWRITE` と表示されます。
+
+この最初の表のメッセージはすべて、同じ文言で終わります: ``(formas aceitas: `bit32.bxor(a, b)`, `bit32.band(a, b)`, `bit32.bor(a, b)` ou `bit32.bnot(a)` como primeiro argumento e, opcional, "fast", "standard" ou "strong" como segundo)``。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| `AW_REWRITE exige argumentos entre parênteses` | 括弧なしで呼び出しています (`AW_REWRITE "x"`)。 |
+| ``AW_REWRITE não pode ser usada: o script declara ou atribui `bit32` `` | スクリプトが `bit32` を宣言または代入しています。 |
+| ``AW_REWRITE só reescreve uma chamada de `bit32` `` | 最初の引数が呼び出しではない、存在しない、または括弧で囲まれています。 |
+| `AW_REWRITE recebeu um nível desconhecido` | レベルが、3 つのレベル以外の文字列です。 |
+| `AW_REWRITE recebeu um segundo argumento que não é um nível literal, ou argumentos demais` | レベルが文字列リテラルではない、または引数が 3 つ以上あります。 |
+| ``AW_REWRITE só reescreve `bit32.<op>(..)` `` | 呼び出しが `name.op(..)` の形ではありません。たとえば `bit32:bxor(a, b)` や `f(x)` です。 |
+| ``AW_REWRITE só reescreve `bit32.<op>(..)` com parênteses`` | 内側の呼び出しに括弧がありません (`bit32.bxor "x"`)。 |
+| ``AW_REWRITE não reescreve `bit32.lshift` `` | `bxor`、`band`、`bor`、`bnot` 以外の演算です (メッセージには演算名が表示されます)。 |
+| ``AW_REWRITE exige `bit32.bxor` com exatamente 2 operando(s)`` | オペランドの数が正しくない、または `bit32` 以外のテーブルです (`other.bxor(a, b)`)。メッセージには演算名とオペランド数が表示されます。 |
+| ``AW_REWRITE não aceita chamada ou `...` como último operando (pode valer vários valores: coloque entre parênteses)`` | `bxor`、`band`、`bor` の 2 番目のオペランドが裸の呼び出しである、または最後のオペランドが `...` です。 |
+
+この文言で終わらないメッセージ:
+
+| メッセージ | 発生する場合 |
+|---|---|
+| ``AW_REWRITE usado fora de chamada direta (regra: só `AW_REWRITE(bit32.<op>(..))`)`` | 名前が値として読み取られている (`print(AW_REWRITE)`)、またはインデックスが付いています。 |
+| ``AW_ENCFUNC contém a macro AW_REWRITE: macros dentro de uma função cifrada ainda não são suportadas (forma aceita: `AW_ENCFUNC(function(..) .. end, <chave literal de string ou número>, <rtKey>)`)`` | 呼び出しが `AW_ENCFUNC` の関数の内側にあります。 |
+
+## 関連項目
+
+- [AW_ASSUME](/obfuscator/macros/compiler-control/aw-assume)
+- [AW_OPAQUE](/obfuscator/macros/compiler-control/aw-opaque)
+- [AW_ENCNUM](/obfuscator/macros/encrypted-constants/aw-encnum)
+- [マクロ](/obfuscator/macros): shim ブロック。
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)

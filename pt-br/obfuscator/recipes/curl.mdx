@@ -1,0 +1,26 @@
+---
+title: "Ofuscar um arquivo com curl"
+description: "Ofusque um arquivo .lua pela linha de comando, com curl e jq."
+order: 10
+---
+
+Precisa de `curl` e `jq`.
+
+```shell
+jq -Rs '{source: ., preset: "strong"}' meu_script.lua \
+| curl -s -X POST "https://api.anotherware.net/obf/v1/jobs" \
+    -H "Authorization: Bearer $AW_KEY" \
+    -H "Content-Type: application/json" \
+    --data-binary @- \
+| jq -r '.data.output' > meu_script.obf.lua
+```
+
+- `jq -Rs` lê o arquivo inteiro como texto e monta o JSON com aspas e quebras de linha corretas.
+- `curl` envia o JSON para `POST /obf/v1/jobs`.
+- O segundo `jq` pega só o `output` e salva em `meu_script.obf.lua`.
+
+<Callout type="warn" title="Confira se deu certo">
+Se a chamada falhar, `.data.output` vem vazio (`null`). Para ver o erro, tire o último `jq` e leia a resposta inteira.
+</Callout>
+
+Para comparar o SHA-256, veja [Jobs](/obfuscator/api/category/jobs). No Windows, use a [receita de PowerShell](/obfuscator/recipes/powershell).

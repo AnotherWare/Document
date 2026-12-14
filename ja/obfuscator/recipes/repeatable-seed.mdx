@@ -1,0 +1,22 @@
+---
+title: "再現可能なシード"
+description: "seed フィールドを使い、同じコードから常に同じ結果を得ます。"
+order: 70
+---
+
+`seed` を指定しない場合、同じコードでも難読化のたびに異なる結果になります。`seed` を指定すると、`source`、`seed`、プリセットが同じであれば、どのプリセットでも同じ結果になります。
+
+```shell
+for i in 1 2; do
+  curl -s -X POST "https://api.anotherware.net/obf/v1/jobs" \
+    -H "Authorization: Bearer $AW_KEY" -H "Content-Type: application/json" \
+    -d '{"source": "print(1)", "preset": "balanced", "seed": 2026}' | jq -r '.data.output' | sha256sum
+done
+# both lines show the same digest
+```
+
+<Callout type="warn" title="送信のたびに課金されます">
+結果が同じであっても、送信するたびに通常どおり課金されます。
+</Callout>
+
+`seed` は 0 以上の整数です。負の値を指定すると `400` エラーになります。[Jobs](/obfuscator/api/category/jobs) と[プリセット](/obfuscator/getting-started/presets)を参照してください。

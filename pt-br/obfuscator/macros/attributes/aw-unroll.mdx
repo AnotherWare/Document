@@ -1,0 +1,267 @@
+---
+title: "AW_UNROLL"
+description: "Troca laços for numéricos curtos por uma cópia do corpo por volta."
+order: 70
+---
+
+```luau
+void AW_UNROLL(enabled: true)
+```
+Atributo de arquivo ou de função, escrito dentro de [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes): cada `for` numérico curto desse escopo vira cópias do corpo, uma por volta. Aliases: nenhum; o nome continua `AW_UNROLL` também dentro de `LPH_ATTRIBUTES`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (os quatro aceitam; os exemplos imprimem o mesmo nos quatro).
+
+## Argumentos
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| enabled | `true` | `false` é recusado. |
+
+## Retorno
+
+Nada. Cada laço que se qualifica vira `do local i = <valor> <corpo> end` uma vez por volta. Os laços que não se qualificam continuam laços. Se nenhum laço do escopo se qualifica, o build falha.
+
+## Exemplos
+
+### Um laço curto e fixo
+Um laço com limites literais, no nível do arquivo.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local t = {}
+for i = 1, 5 do
+    t[#t + 1] = i * i
+end
+print(table.concat(t, ","))
+```
+```txt output Saída (preset strong)
+1,4,9,16,25
+```
+
+</Tab>
+</Tabs>
+
+### Laços aninhados e passo negativo
+Os dois laços se qualificam, então o de dentro é desenrolado em cada cópia do de fora.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local s = 0
+for i = 1, 3 do
+    for j = 3, 1, -1 do
+        s = s + i * j
+    end
+end
+print(s)
+```
+```txt output Saída (preset strong)
+36
+```
+
+</Tab>
+</Tabs>
+
+### Dentro de uma função
+O contêiner de uma função desenrola só os laços dessa função.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function checksum(bytes)
+    AW_ATTRIBUTES(AW_UNROLL(true))
+    local sum = 0
+    for i = 1, 4 do
+        sum = (sum * 31 + bytes[i]) % 65536
+    end
+    return sum
+end
+
+print(checksum({ 10, 20, 30, 40 }))
+```
+```txt output Saída (preset strong)
+55956
+```
+
+</Tab>
+</Tabs>
+
+### Só alguns laços se qualificam
+O primeiro laço tem um limite variável e continua laço; o segundo é desenrolado. O build passa porque um laço se qualificou.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local n = 3
+local s = 0
+for i = 1, n do
+    s = s + i
+end
+for k = 10, 30, 10 do
+    s = s + k
+end
+print(s)
+```
+```txt output Saída (preset strong)
+66
+```
+
+</Tab>
+</Tabs>
+
+## Bom uso
+
+### Escreva os limites como literais
+
+```luau
+for i = 1, 4 do
+```
+Só inteiros literais são lidos. `local N = 4` seguido de `for i = 1, N` mantém o laço.
+
+### Ponha o contêiner na função dona do laço
+
+```luau
+local function checksum(bytes)
+    AW_ATTRIBUTES(AW_UNROLL(true))
+```
+O contêiner do arquivo não alcança laços dentro de funções, e o contêiner de uma função não alcança as funções internas dela.
+
+### Deixe comentários fora do corpo do laço
+
+```luau
+-- running total
+for i = 1, 3 do
+    s = s + i
+end
+```
+Um `--` no corpo mantém o laço, mesmo dentro de uma string.
+
+## Mau uso
+
+### O único laço tem limite variável
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local n = 4
+local s = 0
+for i = 1, n do
+    s = s + i
+end
+print(s)
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_UNROLL não encontrou laço desenrolável (regra: `for i = a, b[, c]` com inteiros literais, de 1 a 16 voltas, corpo sem break/return/continue, função, escrita em `i`, comentário `--`, string longa ou nome AW_/LPH_)
+```
+Correção: escreva o limite como literal (`for i = 1, 4`) ou tire o atributo.
+
+### Contêiner do arquivo, laço dentro de uma função
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local function total()
+    local s = 0
+    for i = 1, 3 do
+        s = s + i
+    end
+    return s
+end
+print(total())
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_UNROLL não encontrou laço desenrolável (regra: `for i = a, b[, c]` com inteiros literais, de 1 a 16 voltas, corpo sem break/return/continue, função, escrita em `i`, comentário `--`, string longa ou nome AW_/LPH_)
+```
+Correção: mova o contêiner para dentro de `total`, como primeiro statement.
+
+### Um laço que para antes
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local found
+for i = 1, 8 do
+    if i * i > 10 then
+        found = i
+        break
+    end
+end
+print(found)
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_UNROLL não encontrou laço desenrolável (regra: `for i = a, b[, c]` com inteiros literais, de 1 a 16 voltas, corpo sem break/return/continue, função, escrita em `i`, comentário `--`, string longa ou nome AW_/LPH_)
+```
+Correção: um laço com `break`, `continue` ou `return` não pode ser desenrolado; tire o atributo.
+
+### Um comentário no corpo
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local s = 0
+for i = 1, 3 do
+    s = s + i -- running total
+end
+print(s)
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_UNROLL não encontrou laço desenrolável (regra: `for i = a, b[, c]` com inteiros literais, de 1 a 16 voltas, corpo sem break/return/continue, função, escrita em `i`, comentário `--`, string longa ou nome AW_/LPH_)
+```
+Correção: passe o comentário para cima do `for`.
+
+## Regras
+
+Um laço `for i = a, b` ou `for i = a, b, passo` é desenrolado quando:
+
+- `a`, `b` e o `passo` são inteiros literais escritos só com dígitos decimais (com ou sem `-`, sem ponto decimal, sem hexadecimal como `0x3`, passo diferente de zero);
+- roda de 1 a 16 vezes;
+- o corpo não tem `break`, `continue` nem `return`, nem mesmo num laço interno;
+- o corpo não cria função (ela capturaria a mesma variável);
+- o corpo não escreve na variável do laço (`i = i + 1`, `i += 1`);
+- o corpo não tem `--`, string longa `[[ ]]`, string continuada com `\` nem nome `AW_` ou `LPH_`;
+- a variável do laço não tem anotação de tipo.
+
+Escopo:
+
+- No contêiner do arquivo: só os laços do nível do arquivo.
+- No contêiner de uma função: só os laços dessa função, não os das funções internas.
+- Os números de linha não mudam.
+- Sem ofuscar, `AW_ATTRIBUTES` precisa de um shim: veja [Macros](/obfuscator/macros).
+
+## Erros
+
+Toda mensagem começa com `linha N: `.
+
+| Mensagem | Quando |
+|---|---|
+| `` AW_UNROLL não encontrou laço desenrolável (regra: `for i = a, b[, c]` com inteiros literais, de 1 a 16 voltas, corpo sem break/return/continue, função, escrita em `i`, comentário `--`, string longa ou nome AW_/LPH_) `` | Nenhum laço do escopo se qualifica. |
+| `AW_UNROLL(false) não é suportado: use AW_UNROLL(true) ou tire o atributo` | `false`. |
+| `AW_UNROLL aceita exatamente um argumento, true (recebeu X)` | Qualquer outro argumento; `X` é o que você escreveu. |
+| `` AW_UNROLL exige argumentos entre parênteses (`AW_UNROLL(..)`) `` | `AW_UNROLL()`. |
+| `` AW_UNROLL usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_UNROLL(..))`) `` | Escrito solto, fora do contêiner. |
+| `duas macros se sobrepõem (a da linha L2 fica dentro da reescrita da linha L1): a de dentro não seria aplicada; separe-as` | Uma chamada de uma função [AW_INLINE](/obfuscator/macros/attributes/aw-inline) dentro de um laço desenrolado. |
+
+## Veja também
+
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_INLINE](/obfuscator/macros/attributes/aw-inline)
+- [Macros](/obfuscator/macros)

@@ -1,0 +1,267 @@
+---
+title: "AW_UNROLL"
+description: "Replaces short numeric for loops with one copy of the body per iteration."
+order: 70
+---
+
+```luau
+void AW_UNROLL(enabled: true)
+```
+Attribute of a file or a function, written inside [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes): each short numeric `for` of that scope becomes copies of its body, one per iteration. Aliases: none; the name stays `AW_UNROLL` inside `LPH_ATTRIBUTES` too.
+
+## Targets
+| Target | Status |
+|---|---|
+| Luau | Available |
+
+Presets: minimum, balanced, strong, maximum (all four accept it; the examples print the same in all four).
+
+## Arguments
+| Argument | Type | Description |
+|---|---|---|
+| enabled | `true` | `false` is refused. |
+
+## Returns
+
+Nothing. Each loop that qualifies becomes `do local i = <value> <body> end` once per iteration. Loops that do not qualify stay loops. If no loop of the scope qualifies, the build fails.
+
+## Examples
+
+### A short fixed loop
+A loop with literal bounds, at file level.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local t = {}
+for i = 1, 5 do
+    t[#t + 1] = i * i
+end
+print(table.concat(t, ","))
+```
+```txt output Output (preset strong)
+1,4,9,16,25
+```
+
+</Tab>
+</Tabs>
+
+### Nested loops and a negative step
+Both loops qualify, so the inner one is unrolled inside every copy of the outer one.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local s = 0
+for i = 1, 3 do
+    for j = 3, 1, -1 do
+        s = s + i * j
+    end
+end
+print(s)
+```
+```txt output Output (preset strong)
+36
+```
+
+</Tab>
+</Tabs>
+
+### Inside one function
+The container of a function unrolls only the loops of that function.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function checksum(bytes)
+    AW_ATTRIBUTES(AW_UNROLL(true))
+    local sum = 0
+    for i = 1, 4 do
+        sum = (sum * 31 + bytes[i]) % 65536
+    end
+    return sum
+end
+
+print(checksum({ 10, 20, 30, 40 }))
+```
+```txt output Output (preset strong)
+55956
+```
+
+</Tab>
+</Tabs>
+
+### Only some loops qualify
+The first loop has a variable bound and stays a loop; the second is unrolled. The build passes because one loop qualified.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local n = 3
+local s = 0
+for i = 1, n do
+    s = s + i
+end
+for k = 10, 30, 10 do
+    s = s + k
+end
+print(s)
+```
+```txt output Output (preset strong)
+66
+```
+
+</Tab>
+</Tabs>
+
+## Good usage
+
+### Write the bounds as literals
+
+```luau
+for i = 1, 4 do
+```
+Only integer literals are read. `local N = 4` followed by `for i = 1, N` keeps the loop.
+
+### Put the container in the function that owns the loop
+
+```luau
+local function checksum(bytes)
+    AW_ATTRIBUTES(AW_UNROLL(true))
+```
+The file's container does not reach loops inside functions, and a function's container does not reach its inner functions.
+
+### Keep comments out of the loop body
+
+```luau
+-- running total
+for i = 1, 3 do
+    s = s + i
+end
+```
+A `--` in the body keeps the loop, even inside a string.
+
+## Bad usage
+
+### The only loop has a variable bound
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local n = 4
+local s = 0
+for i = 1, n do
+    s = s + i
+end
+print(s)
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_UNROLL não encontrou laço desenrolável (regra: `for i = a, b[, c]` com inteiros literais, de 1 a 16 voltas, corpo sem break/return/continue, função, escrita em `i`, comentário `--`, string longa ou nome AW_/LPH_)
+```
+Fix: write the bound as a literal (`for i = 1, 4`), or remove the attribute.
+
+### File container, loop inside a function
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local function total()
+    local s = 0
+    for i = 1, 3 do
+        s = s + i
+    end
+    return s
+end
+print(total())
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_UNROLL não encontrou laço desenrolável (regra: `for i = a, b[, c]` com inteiros literais, de 1 a 16 voltas, corpo sem break/return/continue, função, escrita em `i`, comentário `--`, string longa ou nome AW_/LPH_)
+```
+Fix: move the container into `total`, as its first statement.
+
+### A loop that stops early
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local found
+for i = 1, 8 do
+    if i * i > 10 then
+        found = i
+        break
+    end
+end
+print(found)
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_UNROLL não encontrou laço desenrolável (regra: `for i = a, b[, c]` com inteiros literais, de 1 a 16 voltas, corpo sem break/return/continue, função, escrita em `i`, comentário `--`, string longa ou nome AW_/LPH_)
+```
+Fix: a loop with `break`, `continue` or `return` cannot be unrolled; remove the attribute.
+
+### A comment in the body
+
+```luau
+AW_ATTRIBUTES(AW_UNROLL(true))
+
+local s = 0
+for i = 1, 3 do
+    s = s + i -- running total
+end
+print(s)
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_UNROLL não encontrou laço desenrolável (regra: `for i = a, b[, c]` com inteiros literais, de 1 a 16 voltas, corpo sem break/return/continue, função, escrita em `i`, comentário `--`, string longa ou nome AW_/LPH_)
+```
+Fix: move the comment above the `for`.
+
+## Rules
+
+A loop `for i = a, b` or `for i = a, b, step` is unrolled when:
+
+- `a`, `b` and `step` are integer literals written with decimal digits only (with or without `-`, no decimal point, no hex like `0x3`, step not zero);
+- it runs 1 to 16 times;
+- the body has no `break`, `continue` or `return`, not even in an inner loop;
+- the body creates no function (it would capture the same variable);
+- the body does not write to the loop variable (`i = i + 1`, `i += 1`);
+- the body has no `--`, no long string `[[ ]]`, no string continued with `\` and no `AW_` or `LPH_` name;
+- the loop variable has no type annotation.
+
+Scope:
+
+- In the file's container: only loops at file level.
+- In a function's container: only that function's loops, not those of inner functions.
+- Line numbers do not change.
+- Without obfuscation, `AW_ATTRIBUTES` needs a shim: see [Macros](/obfuscator/macros).
+
+## Errors
+
+Every message starts with `linha N: `.
+
+| Message | When |
+|---|---|
+| `` AW_UNROLL não encontrou laço desenrolável (regra: `for i = a, b[, c]` com inteiros literais, de 1 a 16 voltas, corpo sem break/return/continue, função, escrita em `i`, comentário `--`, string longa ou nome AW_/LPH_) `` | No loop of the scope qualifies. |
+| `AW_UNROLL(false) não é suportado: use AW_UNROLL(true) ou tire o atributo` | `false`. |
+| `AW_UNROLL aceita exatamente um argumento, true (recebeu X)` | Any other argument; `X` is what you wrote. |
+| `` AW_UNROLL exige argumentos entre parênteses (`AW_UNROLL(..)`) `` | `AW_UNROLL()`. |
+| `` AW_UNROLL usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_UNROLL(..))`) `` | Written loose, outside the container. |
+| `duas macros se sobrepõem (a da linha L2 fica dentro da reescrita da linha L1): a de dentro não seria aplicada; separe-as` | A call of an [AW_INLINE](/obfuscator/macros/attributes/aw-inline) function inside an unrolled loop. |
+
+## See also
+
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_INLINE](/obfuscator/macros/attributes/aw-inline)
+- [Macros](/obfuscator/macros)

@@ -1,0 +1,23 @@
+---
+title: "Introduction"
+description: "What the AnotherWare obfuscator API does and where to find things."
+order: 10
+---
+
+The AnotherWare obfuscator API takes a Luau script and returns a script that does exactly the same thing, but is very hard to read, copy or change. Your code runs on a virtual machine of its own, with encrypted strings and renamed variables. Errors still point at the same lines. Our servers never run your code.
+
+Base URL: `https://api.anotherware.net/obf/v1`. You send and receive JSON.
+
+<Callout type="warn" title="Pre-release">
+Everything in this documentation already exists in the code and goes live at launch. Size, time and rate limits are the current value, in testing, and may change.
+</Callout>
+
+<Cards>
+  <Card title="Getting started" href="/obfuscator/getting-started" description="Your first obfuscation, in three steps" />
+  <Card title="API reference" href="/obfuscator/api" description="Every endpoint, object and enum" />
+  <Card title="Targets" href="/obfuscator/targets" description="Luau today; Roblox Luau, Lua 5.x and LuaJIT planned" />
+  <Card title="Macros" href="/obfuscator/macros" description="Marks in your code that control the obfuscation" />
+  <Card title="Recipes" href="/obfuscator/recipes" description="curl, PowerShell, Node, GitHub Actions and ready-made clients" />
+  <Card title="FAQ" href="/obfuscator/faq" description="Short answers" />
+  <Card title="Glossary" href="/obfuscator/glossary" description="The terms used here" />
+</Cards>

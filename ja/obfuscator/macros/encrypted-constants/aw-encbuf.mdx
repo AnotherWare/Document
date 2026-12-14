@@ -1,0 +1,195 @@
+---
+title: "AW_ENCBUF"
+description: "文字列リテラルのバイト列を持つ Luau の buffer を返します。バイト列は出力に平文では書かれません。"
+order: 30
+---
+
+```luau
+buffer AW_ENCBUF(text: string literal)
+buffer AW_ENCBUF(text: string literal, key: integer | string literal, value: any)
+```
+`text` のバイト列を持つ `buffer` を返します。バイト列は出力内では暗号化されて保存されます。エイリアス: `LPH_ENCBUF`、`LPH_BUFENC`。
+
+## ターゲット
+| ターゲット | 状態 |
+|---|---|
+| Luau | 利用可能 |
+
+プリセット: minimum、balanced、strong、maximum(4 つすべてで両方の形式を使用でき、結果も同じです)。
+
+## 引数
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| text | 文字列リテラル | バッファのバイト列です。リテラル 1 つのみで、変数、テーブル、数値は使えません。 |
+| key | 整数または文字列リテラル | キーを指定する形式のみ。ルールは [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr) と同じです。 |
+| value | 任意の式 | キーを指定する形式のみ。実行時に評価され、`key` と等しい場合にのみバイト列が復号されます。 |
+
+## 戻り値
+
+`text` のバイト列を持つ新しい `buffer` です。`buffer.fromstring(text)` と同じ結果になります。キーを指定する形式で `value` がキーと一致しない場合は、バッファを読み取る箇所でエラー `invalid` が発生します。
+
+## 使用例
+
+### 秘密のバイト列を buffer として扱う
+`buffer` を扱っていて、初期バイト列を隠したい場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local b = AW_ENCBUF("secret-buf")
+print(buffer.tostring(b), buffer.len(b))
+```
+```txt output Output (preset strong)
+secret-buf	10
+```
+
+</Tab>
+</Tabs>
+
+### 関数内でバイトを読み取る
+キーテーブルやルックアップ用のデータを、1 バイトずつ読み取る場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function checksum(b)
+    local sum = 0
+    for i = 0, buffer.len(b) - 1 do
+        sum = (sum + buffer.readu8(b, i)) % 256
+    end
+    return sum
+end
+
+local table_key = AW_ENCBUF("K3Y-T4BL3")
+print(checksum(table_key), buffer.readu8(table_key, 0))
+```
+```txt output Output (preset strong)
+77	75
+```
+
+</Tab>
+</Tabs>
+
+### 実行時のキーに結び付ける
+実行時に計算した値が、指定したキーと一致するときだけバイト列を復号したい場合です。
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function key()
+    return 3000000000 + 735928559
+end
+
+local b = AW_ENCBUF("buf-secret", 3735928559, key())
+print(buffer.tostring(b))
+```
+```txt output Output (preset strong)
+buf-secret
+```
+
+</Tab>
+</Tabs>
+
+## 推奨される使い方
+
+### グローバルの `buffer` には手を加えない
+
+```luau
+local b = AW_ENCBUF("secret-buf")
+print(buffer.len(b))
+```
+このマクロは `buffer` ライブラリの呼び出しに変換されます。グローバルはそのまま使ってください。
+
+### キーを指定する形式は 1 回だけ評価する
+
+```luau
+local b = AW_ENCBUF("buf-secret", 3735928559, key())
+```
+キーを指定する形式では、マクロが評価されるたびにバイト列が復号されます。バッファは local に保持して再利用してください。
+
+## 避けるべき使い方
+
+### `buffer` という名前の local
+
+```luau
+local buffer = buffer
+local b = AW_ENCBUF("secret-buf")
+print(buffer.len(b))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 2: AW_ENCBUF exige a biblioteca `buffer` livre: o script declara ou atribui `buffer`
+```
+修正方法: この local を削除するか、別の名前に変更してください。
+
+### バイト値のテーブル
+
+```luau
+local b = AW_ENCBUF({ 1, 2, 3 })
+print(buffer.len(b))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ENCBUF exige exatamente um literal de string (`AW_ENCBUF("x")` ou `AW_ENCBUF "x"`)
+```
+修正方法: バイト列は 1 つの文字列リテラルとして書いてください。
+
+### マクロを変数に代入する
+
+```luau
+local make = AW_ENCBUF
+print(buffer.len(make("secret-buf")))
+```
+```txt output Build error
+BUILD ERROR
+awve: linha 1: AW_ENCBUF não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)
+```
+修正方法: `AW_ENCBUF("...")` を直接呼び出してください。
+
+### キーと一致しない実行時の値
+
+```luau
+print(pcall(function()
+    return buffer.tostring(AW_ENCBUF("buf-secret", "k", "K"))
+end))
+```
+```txt output Output
+false	invalid
+```
+ビルドは成功しますが、読み取り時に `invalid` が発生します。文字列のキーは大文字小文字も含めて厳密に比較されます。修正方法: `value` がキーとまったく同じ値になるようにしてください。
+
+## ルール
+
+- Luau 専用です。`buffer` ライブラリを使用するため、スクリプトで `buffer` を宣言したり代入したりしてはいけません。
+- 最初の引数は 1 つの文字列リテラルです。`AW_ENCBUF "text"` の呼び出し形式でも同様です。
+- 単純な形式: 文字列暗号が必要です。4 つのプリセットすべてに備わっています。
+- キーを指定する形式: 引数はちょうど 3 つで、キーのルールと予約名は [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr) に従います。文字列暗号も VM も必要ありません。
+- 評価のたびに新しいバッファが返されます。
+
+## エラー
+
+すべてのメッセージは `linha N: ` で始まります。エイリアスを使った場合、メッセージには書いたエイリアスの名前が表示されます。
+
+| メッセージ | 発生する場合 |
+|---|---|
+| ``AW_ENCBUF exige exatamente um literal de string (`AW_ENCBUF("x")` ou `AW_ENCBUF "x"`)`` | 唯一の引数が文字列リテラルでない場合。 |
+| `AW_ENCBUF exige a cifra de strings ligada: sem ela o literal ficaria em claro no output` | 文字列暗号のないビルドで単純な形式を使った場合。 |
+| `` AW_ENCBUF exige a biblioteca `buffer` livre: o script declara ou atribui `buffer` `` | 単純な形式で、スクリプトに `local buffer` や `buffer = ...` がある場合。 |
+| `AW_ENCBUF não é uma macro usada como chamada direta (regra: os prefixos AW_ e LPH_ são reservados; um nome seu precisa ser declarado ou atribuído no script)` | `local make = AW_ENCBUF` のように、名前を値として使った場合。 |
+| `AW_ENCBUF com chave exige exatamente 3 argumentos: o literal, a chave de build e a expressão de runtime` | キーを指定する形式で、引数が 2 つ、または 4 つ以上の場合。 |
+| `` AW_ENCBUF com chave exige a biblioteca `buffer` livre: o script declara ou atribui `buffer` `` | キーを指定する形式で、スクリプトが `buffer` を宣言または代入している場合。 |
+
+キーを指定する形式のその他のメッセージは、[AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr) のものと同じで、`AW_ENCSTR` の部分が `AW_ENCBUF` に置き換わります。キーを指定する形式のメッセージはすべて、末尾が ``(forma aceita: `AW_ENCBUF(<string>, <chave inteira ou string>, <expr de runtime>)`)`` になります。
+
+実行時: `value` がキーと一致しない場合は、バッファを読み取る箇所で `invalid` が発生します。
+
+## 関連項目
+
+- [暗号化された定数](/obfuscator/macros/encrypted-constants)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [Luau ターゲット](/obfuscator/targets/luau)
+- [LPH 互換性](/obfuscator/macros/lph-compatibility)

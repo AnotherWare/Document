@@ -1,0 +1,200 @@
+---
+title: "AW_VM"
+description: "Escolhe a máquina virtual do arquivo: sem VM, a VM do build ou a VM forte."
+order: 20
+---
+
+```luau
+void AW_VM(mode: NONE | DEFAULT | STRONG)
+```
+Escolhe a máquina virtual do arquivo; a VM é uma só por build. Atributo de [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes).
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum.
+
+## Argumentos
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| mode | `NONE`, `DEFAULT` ou `STRONG`, sem aspas | Em maiúsculas. `NONE`: o arquivo é gerado sem a VM. `DEFAULT`: o build que você pediu, sem mudança. `STRONG`: a VM de quatro núcleos do preset `maximum`. |
+
+## Retorno
+Nada. Muda como o build roda o arquivo.
+
+## Exemplos
+### VM forte no arquivo todo
+Um arquivo que precisa da VM mais forte, seja qual for o preset do pedido.
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG))
+
+local t = {}
+local function mk(k)
+    return function(v) return v * k end
+end
+for k = 1, 4 do
+    t[#t + 1] = mk(k)(k + 1)
+end
+print(table.concat(t, ","))
+```
+```txt output Saída (preset strong)
+2,6,12,20
+```
+
+</Tab>
+</Tabs>
+
+### Arquivo sem a VM
+Um arquivo que precisa rodar como Luau comum. As strings cifradas continuam funcionando.
+<Tabs>
+<Tab value="Luau">
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE))
+
+local greeting = AW_ENCSTR("hello")
+local t = {}
+for i = 1, 3 do
+    t[#t + 1] = greeting .. i
+end
+print(table.concat(t, ","))
+```
+```txt output Saída (preset strong)
+hello1,hello2,hello3
+```
+
+</Tab>
+</Tabs>
+
+### DEFAULT dentro de uma função
+`DEFAULT` é o único modo que uma função aceita; ele mantém o build como está.
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function area(w, h)
+    AW_ATTRIBUTES(AW_VM(DEFAULT))
+    return w * h
+end
+
+print(area(6, 7))
+```
+```txt output Saída (preset strong)
+42
+```
+
+</Tab>
+</Tabs>
+
+## Bom uso
+### Escolha a VM uma vez, no topo do arquivo
+```luau
+AW_ATTRIBUTES(AW_VM(STRONG))
+```
+A VM é uma só por build, então `NONE` e `STRONG` só valem no contêiner do arquivo.
+
+### Tire uma função da VM com AW_NO_VIRTUALIZE
+```luau
+local hot = AW_NO_VIRTUALIZE(function(n)
+    return n * 2
+end)
+```
+`AW_VM(NONE)` não pode ser usado em uma função. [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize) é o jeito por função.
+
+### Use NONE só quando o arquivo precisa
+```luau
+AW_ATTRIBUTES(AW_VM(NONE))
+```
+`NONE` gera o arquivo sem a VM, o que reduz a proteção. Use quando a VM não serve para o arquivo.
+
+## Mau uso
+### NONE dentro de uma função
+```luau
+local function hot(n)
+    AW_ATTRIBUTES(AW_VM(NONE))
+    return n * 2
+end
+
+print(hot(21))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 2: AW_VM(NONE) por função: use AW_NO_VIRTUALIZE(function ... end)
+```
+Correção: envolva a função em [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize).
+
+### Modo em minúsculas
+```luau
+AW_ATTRIBUTES(AW_VM(none))
+
+print("hello")
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_VM(none) não existe: use NONE, DEFAULT ou STRONG
+```
+Correção: `AW_VM(NONE)`, em maiúsculas e sem aspas.
+
+### NONE com uma macro que precisa da VM
+```luau
+AW_ATTRIBUTES(AW_VM(NONE))
+
+local limit = AW_ENCNUM(100)
+print(limit)
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 3: AW_ENCNUM exige um modo com VM: fora dela o número ficaria em claro no output
+```
+Correção: tire o `AW_VM(NONE)`, ou tire a macro que precisa da VM.
+
+### STRONG dentro de uma função
+```luau
+local function secret(n)
+    AW_ATTRIBUTES(AW_VM(STRONG))
+    return n + 1
+end
+
+print(secret(41))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 2: AW_VM(STRONG) por função não existe: a VM é uma por build; declare no escopo do arquivo
+```
+Correção: mova `AW_VM(STRONG)` para o contêiner do arquivo.
+
+## Regras
+- No arquivo: `NONE`, `DEFAULT` ou `STRONG`. Em uma função: só `DEFAULT`, que não muda nada.
+- Exatamente um argumento, um dos três nomes, em maiúsculas, sem aspas.
+- `NONE` faz falhar, naquele arquivo, as macros que precisam da VM, como [AW_ENCNUM](/obfuscator/macros/encrypted-constants/aw-encnum).
+- `NONE` não pode estar no mesmo contêiner que `AW_PRESET`. `STRONG` só combina com `AW_PRESET(SECURE)`.
+- `DEFAULT` e `STRONG` precisam de um build com VM. Os quatro presets têm.
+
+## Erros
+| Mensagem | Quando |
+|---|---|
+| `AW_VM(FAST) não existe: use NONE, DEFAULT ou STRONG` | Modo desconhecido, em minúsculas ou entre aspas (o modo muda na mensagem). |
+| `AW_VM aceita um só argumento: NONE, DEFAULT ou STRONG (recebeu 2)` | Mais de um argumento (a contagem muda na mensagem). |
+| `AW_VM(NONE) por função: use AW_NO_VIRTUALIZE(function ... end)` | `NONE` em uma função. |
+| `AW_VM(STRONG) por função não existe: a VM é uma por build; declare no escopo do arquivo` | `STRONG` em uma função. |
+| `AW_VM(DEFAULT) exige um modo com VM: o build recebido não tem VM` | `DEFAULT` ou `STRONG` em um build sem VM (o modo muda na mensagem). Nenhum dos quatro presets causa isso. |
+| `AW_PRESET e AW_VM(NONE) se contradizem: um preset roda o código na VM; escolha um dos dois` | `AW_PRESET` e `AW_VM(NONE)` no mesmo contêiner. |
+| `AW_PRESET e AW_VM(STRONG) se contradizem: só AW_PRESET(SECURE) mantém a MCVM; escolha SECURE ou um dos dois` | `AW_PRESET(FAST)` ou `AW_PRESET(BALANCED)` com `AW_VM(STRONG)`. |
+| ``AW_VM exige argumentos entre parênteses (`AW_VM(..)`)`` | `AW_VM()`. |
+| `AW_VM repetido no mesmo AW_ATTRIBUTES (regra: cada atributo uma vez por contêiner)` | Dois `AW_VM` em um contêiner. |
+| ``AW_VM usado fora de AW_ATTRIBUTES(..) (regra: só como argumento do contêiner, `AW_ATTRIBUTES(AW_VM(..))`)`` | `AW_VM` escrito fora do contêiner. |
+
+<Callout type="info" title="Nota">
+O erro da API põe `linha N: ` antes da mensagem.
+</Callout>
+
+## Veja também
+- [AW_ATTRIBUTES](/obfuscator/macros/attributes/aw-attributes)
+- [AW_PRESET](/obfuscator/macros/attributes/aw-preset)
+- [AW_NO_VIRTUALIZE](/obfuscator/macros/virtualization/aw-no-virtualize)
+- [Presets](/obfuscator/getting-started/presets)

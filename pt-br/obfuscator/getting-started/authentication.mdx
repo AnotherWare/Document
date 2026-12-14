@@ -1,0 +1,172 @@
+---
+title: "Autenticação"
+description: "Como a API sabe quem você é: chaves awo_, escopos e limite por minuto."
+order: 20
+---
+
+Toda chamada leva a sua chave no cabeçalho `Authorization`:
+
+```txt
+Authorization: Bearer awo_SUA_CHAVE
+```
+
+<Callout type="info" title="Nota">
+Só uma chave `awo_` funciona. O login do site não serve na API, e qualquer outro tipo de token é recusado com `401`.
+</Callout>
+
+## Criar uma chave
+
+<Steps>
+<Step>
+
+### Abra a tela de chaves
+
+Entre no painel AnotherWare e abra o **Gerenciador de scripts**. Logo abaixo do medidor de cota, clique em **Chaves da API do ofuscador**.
+
+</Step>
+<Step>
+
+### Preencha os campos
+
+- **Nome:** algo que lembre onde a chave vai ser usada, por exemplo `servidor-de-build`. De 1 a 80 caracteres.
+- **Permissões:** marque `obf.write` para ofuscar e `obf.read` para consultar jobs, cota e saldo.
+- **Limite por minuto:** quantas chamadas a chave pode fazer por minuto (padrão 120).
+- **Validade:** opcional. Depois dessa data, a chave para de funcionar sozinha. Precisa ser uma data futura.
+
+</Step>
+<Step>
+
+### Copie o token
+
+Clique em criar. A chave aparece **uma única vez**, num aviso com botão de copiar. Ela tem este formato:
+
+```txt
+awo_3f9a1c0e8b7d4a2f9e6c5b1a0d8e7f6c3b2a19f8e7d6c5b4a3f2e1d0c9b8a7f6
+```
+
+</Step>
+</Steps>
+
+<Callout type="warn" title="Guarde agora">
+Nós não guardamos a chave em texto, só um resumo dela. Se você perder o token, não há como ver de novo: é preciso regenerar.
+</Callout>
+
+Guarde a chave numa variável de ambiente ou num cofre de senhas. Nos exemplos desta documentação, ela fica em `AW_KEY`.
+
+<Tabs>
+<Tab value="Linux e macOS">
+
+```shell
+export AW_KEY="awo_..."
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```shell
+$env:AW_KEY = "awo_..."
+```
+
+</Tab>
+</Tabs>
+
+## Escopos
+
+Um escopo é uma permissão da chave. Existem dois. Veja [Escopo](/obfuscator/api/enum/scope).
+
+| Escopo | Libera |
+|---|---|
+| `obf.write` | `POST /obf/v1/jobs` (ofuscar; gasta cota ou crédito) |
+| `obf.read` | `GET /obf/v1/jobs/ID`, `GET /obf/v1/jobs/ID/result` e `GET /obf/v1/usage` |
+
+Se a chave não tem o escopo da rota, a resposta é `403`:
+
+```json
+{ "error": "missing scope obf.write", "code": "42501" }
+```
+
+Crie uma chave com a permissão certa. Qual escopo usar:
+
+- Servidor que ofusca na hora do build: `obf.write` e `obf.read`.
+- Painel interno que só mostra quanto falta da cota: só `obf.read`. Mesmo que essa chave vaze, ninguém consegue gastar a sua cota com ela.
+
+## Limite por minuto
+
+Cada chave aceita um número de chamadas por minuto, escolhido na criação: de 1 a 600, com padrão 120. Esses valores são o valor atual, em teste.
+
+- O minuto é o minuto do relógio (de :00 a :59).
+- Cada chamada aceita conta. Chamadas recusadas pela cobrança (por exemplo, sem crédito) não contam.
+
+Passou do limite, a resposta é `429` até o minuto virar:
+
+```json
+{ "error": "rate limit exceeded", "code": "53400" }
+```
+
+<Tabs>
+<Tab value="curl">
+
+```shell
+curl -i "https://api.anotherware.net/obf/v1/usage" \
+  -H "Authorization: Bearer $AW_KEY"
+# HTTP/1.1 429 ... espere até o próximo minuto e tente de novo
+```
+
+</Tab>
+<Tab value="JavaScript">
+
+```js
+const r = await fetch("https://api.anotherware.net/obf/v1/usage", {
+  headers: { Authorization: `Bearer ${process.env.AW_KEY}` },
+});
+if (r.status === 429) {
+  const segundos = 60 - new Date().getSeconds();
+  await new Promise((ok) => setTimeout(ok, segundos * 1000));
+}
+```
+
+</Tab>
+<Tab value="Python">
+
+```py
+import os, time, urllib.request, urllib.error
+req = urllib.request.Request(
+    "https://api.anotherware.net/obf/v1/usage",
+    headers={"Authorization": "Bearer " + os.environ["AW_KEY"]})
+try:
+    urllib.request.urlopen(req)
+except urllib.error.HTTPError as e:
+    if e.code == 429:
+        time.sleep(60 - time.gmtime().tm_sec)
+```
+
+</Tab>
+</Tabs>
+
+## Gerenciar chaves
+
+A tela **Chaves da API do ofuscador** mostra, para cada chave: o prefixo (os 12 primeiros caracteres, como `awo_3f9a1c0e`), as permissões, o limite, o último uso e a situação (ativa, revogada ou vencida).
+
+| Ação | O que acontece |
+|---|---|
+| Revogar | A chave para de funcionar na hora, para sempre. |
+| Regenerar | Gera um token novo para a mesma chave (mesmo nome, permissões e limite). O token antigo para na hora. O novo aparece uma única vez. |
+
+- Cada conta pode ter até 20 chaves ativas ao mesmo tempo (valor atual, em teste). Chaves revogadas não contam.
+- O nome tem de 1 a 80 caracteres.
+- A validade, se usada, precisa ser uma data futura. Passada a data, a chave vira "vencida" e a API responde `401`.
+
+Depois de revogar:
+
+```shell
+curl "https://api.anotherware.net/obf/v1/usage" \
+  -H "Authorization: Bearer awo_chave_revogada"
+```
+
+```json output Resposta
+{ "error": "invalid credential", "code": "28000" }
+```
+
+Boas práticas: uma chave por lugar (uma para o CI, outra para o seu PC), validade em chaves temporárias e uma olhada no último uso. Uso que você não reconhece é sinal de vazamento. Se uma chave vazar, regenere na hora. Veja [Segurança](/obfuscator/getting-started/security).
+
+Próximo: [Cobrança](/obfuscator/getting-started/billing).

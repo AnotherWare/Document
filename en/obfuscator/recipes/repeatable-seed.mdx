@@ -1,0 +1,22 @@
+---
+title: "Repeatable seed"
+description: "Use the seed field so the same code always gives the same result."
+order: 70
+---
+
+Without `seed`, each obfuscation gives a different result, even with the same code. With `seed`, the same `source`, the same `seed` and the same preset give the same result, in every preset.
+
+```shell
+for i in 1 2; do
+  curl -s -X POST "https://api.anotherware.net/obf/v1/jobs" \
+    -H "Authorization: Bearer $AW_KEY" -H "Content-Type: application/json" \
+    -d '{"source": "print(1)", "preset": "balanced", "seed": 2026}' | jq -r '.data.output' | sha256sum
+done
+# both lines show the same digest
+```
+
+<Callout type="warn" title="Every send is charged">
+Every send is charged as usual, even when the result is the same.
+</Callout>
+
+`seed` is an integer greater than or equal to 0. A negative value gives a `400` error. See [Jobs](/obfuscator/api/category/jobs) and [Presets](/obfuscator/getting-started/presets).

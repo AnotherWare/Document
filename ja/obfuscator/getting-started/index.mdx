@@ -1,0 +1,87 @@
+---
+title: "はじめに"
+description: "事前に知っておくこと、必要なもの、基本的な概念を説明します。"
+order: 20
+---
+
+## 始める前に
+
+このセクションでは、次のことをすでにご存じであるものとして説明します。
+
+- HTTP リクエストの送り方（`curl`、`fetch` など）
+- JSON の読み書き
+- Luau スクリプトの書き方
+
+## 必要なもの
+
+次の 2 つが必要です。
+
+**1. 難読化の支払い手段。** 次のうち少なくとも 1 つが必要です。
+
+| 方法 | 内容 |
+|---|---|
+| 難読化ツールのサブスクリプション（Basic、Medium、Top） | 月ごとの難読化クォータ |
+| AnotherWare の他プラン契約者向け月間ボーナス | 毎月数回分の難読化がクォータに加算されます |
+| 単体クレジット | アカウントの残高で、どの難読化にも使えます |
+
+**2. API キー。** [認証](/obfuscator/getting-started/authentication)を参照してください。
+
+## エンドポイント
+
+ベース URL: `https://api.anotherware.net/obf/v1`
+
+| メソッド | パス | 用途 |
+|---|---|---|
+| `POST` | `/obf/v1/jobs` | スクリプトを難読化します（クォータまたはクレジットを消費します） |
+| `GET` | `/obf/v1/jobs/ID` | ジョブを取得します |
+| `GET` | `/obf/v1/jobs/ID/result` | ジョブの難読化済みスクリプトをダウンロードします |
+| `GET` | `/obf/v1/usage` | 月間クォータ、残高、台帳を取得します |
+
+リクエストとレスポンスは UTF-8 の JSON です。成功したレスポンスは `data` の中に入ります。[API リファレンス](/obfuscator/api)を参照してください。
+
+```json
+{ "source": "print('hi')", "preset": "balanced" }
+```
+
+これが最小のリクエストです。`POST /obf/v1/jobs` に送信します。
+
+## 概念
+
+| 用語 | 説明 |
+|---|---|
+| ジョブ | 1 回の難読化です。`id` と `status` を持ち、成功すると 24 時間保持される結果があります。[Job](/obfuscator/api/object/job)を参照してください。 |
+| プリセット | 保護レベルです。`minimum`、`balanced`、`strong`、`maximum` があります。[プリセット](/obfuscator/getting-started/presets)を参照してください。 |
+| クォータ | サブスクリプションにより付与される、月ごとの難読化回数です。毎月リセットされます。 |
+| 単体クレジット | アカウントの米セント単位の残高です。有効期限はなく、どのプリセットにも使えます。 |
+| キー | お客様を識別する `awo_...` トークンです。表示されるのは一度だけです。 |
+| スコープ | キーの権限です。`obf.write`（難読化）または `obf.read`（参照）があります。[Scope](/obfuscator/api/enum/scope)を参照してください。 |
+| 台帳 | 課金、返金、クレジット追加の履歴です。[Ledger entry](/obfuscator/api/object/ledger-entry)を参照してください。 |
+
+処理の流れは次のとおりです。
+
+1. キーを付けて、スクリプトとプリセットを送信します。
+2. API がキーのスコープと 1 分あたりの上限を確認します。
+3. API が課金します。クォータが先で、次に単体クレジットです。
+4. 難読化ツールが結果を生成し、API が完了したジョブを返します。
+5. 途中で失敗した場合は課金が戻り、台帳に返金が記録されます。
+
+同じリクエストでも、支払い方法は 2 通りあります。クォータが残っている場合は次のようになります。
+
+```json
+"charge": { "runs": 1, "cents": 0 }
+```
+
+クォータを使い切り、アカウントにクレジットがある場合は次のようになります。
+
+```json
+"charge": { "runs": 0, "cents": 20 }
+```
+
+次へ: [クイックスタート](/obfuscator/getting-started/quickstart)。
+
+<Cards>
+  <Card title="クイックスタート" href="/obfuscator/getting-started/quickstart" description="最初の難読化" />
+  <Card title="認証" href="/obfuscator/getting-started/authentication" description="キー、スコープ、1 分あたりの上限" />
+  <Card title="課金" href="/obfuscator/getting-started/billing" description="クォータ、クレジット、返金、台帳" />
+  <Card title="プリセット" href="/obfuscator/getting-started/presets" description="4 つの保護レベル" />
+</Cards>

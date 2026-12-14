@@ -1,0 +1,34 @@
+---
+title: "Limites"
+description: "Todos os limites da API. Cada valor é o valor atual, em teste."
+order: 60
+---
+
+<Callout type="warn" title="Valores em teste">
+Todos os valores abaixo são o valor atual, em teste, e podem mudar até o lançamento.
+</Callout>
+
+| Limite | Valor atual, em teste | Ao passar |
+|---|---|---|
+| Tamanho do script enviado | 512 000 bytes (500 KB) | `413`, nada cobrado |
+| Tamanho do resultado | 4 096 000 bytes (cerca de 4 MB) | `413`, cobrança devolvida |
+| Tempo de uma ofuscação | 55 segundos | `504`, cobrança devolvida |
+| Jobs em andamento por conta | 2 | `429` (`AW429`) |
+| Chamadas por minuto, por chave | Definido na chave: 1 a 600, padrão 120 | `429` (`53400`) |
+| Chaves ativas por conta | 20 | Erro ao criar a chave |
+| Job preso vira `failed` | 3 minutos | Cobrança devolvida |
+| Resultado guardado | 24 horas | `400`, `result not available` |
+| Itens do extrato em `/usage` | 50 | Só os 50 mais novos |
+| Tamanho do nome da chave | 1 a 80 caracteres | Erro ao criar a chave |
+
+Veja [Erros e repetição](/obfuscator/getting-started/errors-and-retries) para o que fazer em cada status.
+
+Conferir o tamanho antes de enviar:
+
+```js
+import { readFile } from "node:fs/promises";
+const bytes = (await readFile("meu_script.lua")).length;
+if (bytes > 512000) console.error("Script acima de 500 KB. Divida o script.");
+```
+
+Próximo: [Segurança](/obfuscator/getting-started/security).

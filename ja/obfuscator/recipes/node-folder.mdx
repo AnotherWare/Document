@@ -1,0 +1,43 @@
+---
+title: "Node でフォルダーを難読化する"
+description: "フォルダー内のすべての .lua ファイルを 1 つずつ難読化します。Node 18 以降が必要です。"
+order: 30
+---
+
+`obfuscate-folder.mjs` として保存してください。使い方: `node obfuscate-folder.mjs src dist strong`。
+
+```js
+import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+const [input, output, preset = "strong"] = process.argv.slice(2);
+const API = "https://api.anotherware.net/obf/v1";
+const headers = { Authorization: `Bearer ${process.env.AW_KEY}`, "Content-Type": "application/json" };
+
+await mkdir(output, { recursive: true });
+for (const name of await readdir(input)) {
+  if (!name.endsWith(".lua")) continue;
+  const source = await readFile(join(input, name), "utf8");
+  const r = await fetch(`${API}/jobs`, { method: "POST", headers, body: JSON.stringify({ source, preset }) });
+  const body = await r.json();
+  if (!r.ok) {
+    console.error(`x ${name}: ${r.status} ${body.error}`);
+    if (r.status === 402 || r.status === 403) break; // no quota or credit: no point going on
+    continue;
+  }
+  await writeFile(join(output, name), body.data.output);
+  const c = body.data.charge;
+  console.log(`ok ${name}  (quota: ${c.runs}, credit: US$ ${(c.cents / 100).toFixed(2)})`);
+}
+```
+
+<Callout type="info" title="注記">
+ファイルを 1 つずつ送信しているのは意図的です。各アカウントで同時に実行できるジョブは 2 つまでだからです（現在のテスト中の値）。
+</Callout>
+
+エラー時のスクリプトの動作:
+
+- `402` または `403`: 以降のファイルも失敗するため、すべての処理を停止します。
+- その他のエラー: エラーを出力し、次のファイルに進みます。
+
+[エラーとリトライ](/obfuscator/getting-started/errors-and-retries)と [GitHub Actions のレシピ](/obfuscator/recipes/github-actions)も参照してください。

@@ -1,0 +1,225 @@
+---
+title: "AW_ENCNUM"
+description: "Devolve um literal numérico que não fica em claro no output, opcionalmente preso a checagens de runtime."
+order: 20
+---
+
+```luau
+number AW_ENCNUM(n: number literal)
+number AW_ENCNUM(n: number literal, checks: table of checks)
+```
+Devolve `n`, sem deixá-lo em claro no output. Aliases: `LPH_ENCNUM`, `LPH_NUMENC`.
+
+## Alvos
+| Alvo | Status |
+|---|---|
+| Luau | Disponível |
+
+Presets: minimum, balanced, strong, maximum (os quatro aceitam as duas formas, mesmo resultado).
+
+## Argumentos
+
+| Argumento | Tipo | Descrição |
+|---|---|---|
+| n | literal numérico | O número. Sinal de menos e parte decimal são aceitos; uma expressão como `60 * 60` não. |
+| checks | tabela de checagens | Só na forma com checagens. De 1 a 8 entradas `[expressão] = inteiro`. Cada chave é avaliada em runtime e deve ser igual ao seu literal inteiro (módulo menor que 1e14). |
+
+## Retorno
+
+O número `n`. Na forma com checagens, uma checagem que não bate levanta o erro `invalid` onde o número é lido: nunca um número errado.
+
+## Exemplos
+
+### Uma constante secreta
+Um limite, taxa ou ID que não deve ficar legível no output.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local MAX_PLAYERS = AW_ENCNUM(24)
+local RATE = AW_ENCNUM(0.75)
+print(MAX_PLAYERS, RATE)
+```
+```txt output Saída (preset strong)
+24	0.75
+```
+
+</Tab>
+</Tabs>
+
+### Dentro de uma expressão ou função
+A macro é um número comum: use em contas, valores negativos inclusive.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function price(qty)
+    return qty * AW_ENCNUM(20) + AW_ENCNUM(-5)
+end
+
+print(price(3))
+print(AW_ENCNUM(86311) % 1000)
+```
+```txt output Saída (preset strong)
+55
+311
+```
+
+</Tab>
+</Tabs>
+
+### Preso a checagens de runtime
+O número só deve abrir quando valores calculados em runtime forem os que você espera.
+
+<Tabs>
+<Tab value="Luau">
+
+```luau
+local function slot()
+    return 6 * 7
+end
+
+local items = { "a", "b", "c" }
+local bonus = AW_ENCNUM(1000.5, { [slot()] = 42, [#items] = 3 })
+print(bonus * 2)
+```
+```txt output Saída (preset strong)
+2001
+```
+
+</Tab>
+</Tabs>
+
+`slot()` dá `42` e `#items` dá `3`, então as duas checagens batem e o número abre.
+
+## Bom uso
+
+### Um literal por chamada
+
+```luau
+local MAX_PLAYERS = AW_ENCNUM(24)
+```
+Escreva o valor final. Calcule `60 * 60` você mesmo e passe `3600`.
+
+### Use a forma com checagens num arquivo sem VM
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE))
+
+local function slot()
+    return 6 * 7
+end
+
+local LIMIT = AW_ENCNUM(500, { [slot()] = 42 })
+print(LIMIT)
+```
+A forma simples precisa da VM; a forma com checagens não. Este arquivo compila e imprime `500`.
+
+### Leia uma vez, fora de laços quentes
+
+```luau
+local total = 0
+local bonus = AW_ENCNUM(1000.5, { [slot()] = 42 })
+for i = 1, 1000 do
+    total = total + bonus
+end
+```
+A forma com checagens abre o valor toda vez que a macro é avaliada. Guarde o resultado num local.
+
+## Mau uso
+
+### Uma expressão no lugar do literal
+
+```luau
+local SECONDS = AW_ENCNUM(60 * 60)
+print(SECONDS)
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 1: AW_ENCNUM exige exatamente um literal numérico, ou a forma com chave
+```
+Correção: `AW_ENCNUM(3600)`.
+
+### Forma simples num arquivo sem VM
+
+```luau
+AW_ATTRIBUTES(AW_VM(NONE))
+local LIMIT = AW_ENCNUM(500)
+print(LIMIT)
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 2: AW_ENCNUM exige um modo com VM: fora dela o número ficaria em claro no output
+```
+Correção: tire o `AW_VM(NONE)`, ou use a forma com checagens como em Bom uso.
+
+### Uma checagem que compara uma string
+
+```luau
+local function slot()
+    return "42"
+end
+
+print(pcall(function()
+    return AW_ENCNUM(5, { [slot()] = 42 })
+end))
+```
+```txt output Saída
+false	invalid
+```
+O build passa; a leitura levanta `invalid`. As checagens comparam números, então `"42"` não bate com `42`. Correção: devolva um número (`-0` bate com `0`, `42.0` bate com `42`).
+
+### Uma entrada com nome na tabela
+
+```luau
+local function slot()
+    return 42
+end
+
+print(AW_ENCNUM(5, { slot = 42 }))
+```
+```txt output Erro de build
+BUILD ERROR
+awve: linha 5: AW_ENCNUM com chave aceita só entradas `[<expr>] = <inteiro>` na tabela (forma aceita: `AW_ENCNUM(<número>, { [<expr>] = <inteiro>, .. })`, até 8 entradas)
+```
+Correção: coloque a expressão entre colchetes: `{ [slot()] = 42 }`.
+
+## Regras
+
+- O primeiro argumento é um único literal numérico, com ou sem `-`.
+- Forma simples: precisa da VM. Os quatro presets têm; `AW_ATTRIBUTES(AW_VM(NONE))` a remove.
+- Forma com checagens: exatamente 2 argumentos, um literal numérico e uma tabela de 1 a 8 entradas `[expressão] = inteiro`. Não precisa da VM nem da cifra de strings.
+- As checagens comparam números: uma string com os mesmos dígitos não bate.
+- Forma com checagens: o script não pode declarar nem atribuir `bit32`, `string`, `table`, `ipairs`, `assert`, `type`, `tostring`, `tonumber`, `error` ou `select`, nem usar os nomes `awfdec`, `awfK` ou `awfnk`.
+
+## Erros
+
+Toda mensagem começa com `linha N: `. Com um alias, a mensagem traz o alias que você escreveu.
+
+| Mensagem | Quando |
+|---|---|
+| `AW_ENCNUM exige exatamente um literal numérico, ou a forma com chave` | O argumento único não é um literal numérico. |
+| `AW_ENCNUM exige um modo com VM: fora dela o número ficaria em claro no output` | Forma simples num build sem VM. |
+| ``AW_ENCNUM usado fora de chamada direta (regra: só `AW_ENCNUM(<literal>)`)`` | O nome usado como valor, como `local n = AW_ENCNUM`. |
+| `AW_ENCNUM com chave exige exatamente 2 argumentos: o número e a tabela de checagens` | Forma com checagens com 3 ou mais argumentos. |
+| `AW_ENCNUM com chave exige um literal numérico finito como primeiro argumento` | Forma com checagens, primeiro argumento não é literal numérico. |
+| ``AW_ENCNUM com chave exige a tabela `{ [<expr>] = <inteiro>, .. }` como segundo argumento`` | O segundo argumento não é uma tabela. |
+| ``AW_ENCNUM com chave aceita só entradas `[<expr>] = <inteiro>` na tabela`` | Uma entrada como `x = 1` ou um item de lista. |
+| `AW_ENCNUM com chave exige cada valor da tabela como literal inteiro com módulo menor que 1e14` | Um valor de entrada decimal, variável ou grande demais. |
+| `AW_ENCNUM com chave exige de 1 a 8 checagens na tabela, recebeu N` | Tabela vazia ou com mais de 8 entradas; `N` é a contagem. |
+| ``AW_ENCNUM com chave não pode ser usada: o script declara ou atribui `NAME`, que o decodificador lê`` | O script declara ou atribui uma das globais listadas em Regras. |
+| ``AW_ENCNUM com chave não pode ser usada: o script usa `awfdec`, `awfK` ou `awfnk`, nomes reservados à expansão`` | O script contém um desses nomes. |
+
+Toda mensagem da forma com checagens termina com ``(forma aceita: `AW_ENCNUM(<número>, { [<expr>] = <inteiro>, .. })`, até 8 entradas)``.
+
+Runtime: uma checagem que não bate levanta `invalid` onde o número é lido.
+
+## Veja também
+
+- [Constantes cifradas](/obfuscator/macros/encrypted-constants)
+- [AW_ENCSTR](/obfuscator/macros/encrypted-constants/aw-encstr)
+- [AW_VM](/obfuscator/macros/attributes/aw-vm)
+- [AW_ENCFUNC](/obfuscator/macros/encrypted-functions/aw-encfunc)
+- [Compatibilidade LPH](/obfuscator/macros/lph-compatibility)
