@@ -1,0 +1,159 @@
+---
+title: "Introduction"
+description: "Send the bytecode of a script in Base64 and get its Luau code back."
+order: 10
+---
+
+The AnotherWare decompiler API takes the bytecode of a Luau script and returns readable code. Our servers never run your script, and nothing you send is stored.
+
+<Callout type="warn" title="Pre-release">
+The API goes live at launch. Limits are the current value, in testing, and may change.
+</Callout>
+
+## Request
+
+`script` is what `getscriptbytecode` returns, in Base64. Anyone can use the API, with no login or key.
+
+```shell
+curl "https://api.anotherware.net/v1/decompile" \
+  -H "Content-Type: application/json" \
+  -d '{"script": "DgMAAAEbAQAAAQoAA0EAAAAEACoAFgACAAAAAQAAAAAAAA=="}'
+```
+
+```lua output Response
+-- Decompiled by anotherware.net | ...
+
+return 42
+```
+
+You can also send only the Base64, without JSON, with `Content-Type: text/plain`. The examples below do that.
+
+## Examples
+
+<Tabs>
+<Tab value="Lua">
+
+For an executor. It replaces `decompile`, so Dex and `saveinstance` use the API too.
+
+```lua
+local encode = base64_encode or base64encode or crypt.base64encode
+
+local function decompile(target)
+	local ok, bytecode = pcall(getscriptbytecode, target)
+	if not ok or not bytecode or bytecode == "" then
+		return "-- no bytecode"
+	end
+
+	local response
+	for _ = 1, 5 do
+		response = request({
+			Url = "https://api.anotherware.net/v1/decompile",
+			Method = "POST",
+			Headers = { ["Content-Type"] = "text/plain" },
+			Body = encode(bytecode),
+		})
+		if response.StatusCode ~= 429 and response.StatusCode ~= 503 then break end
+		task.wait(2)
+	end
+
+	if response.StatusCode ~= 200 then
+		return `--[==[ {response.StatusCode}: {response.Body} ]==]`
+	end
+	return response.Body
+end
+
+getgenv().decompile = decompile
+```
+
+</Tab>
+<Tab value="Python">
+
+Reads the Base64 from `script.txt` and saves the code to `script.luau`.
+
+```py
+import urllib.request
+
+def decompile(script):
+    request = urllib.request.Request(
+        "https://api.anotherware.net/v1/decompile", script.encode(),
+        {"Content-Type": "text/plain", "User-Agent": "decompile"})
+    with urllib.request.urlopen(request) as response:
+        return response.read().decode()
+
+code = decompile(open("script.txt").read())
+open("script.luau", "w", encoding="utf-8").write(code)
+```
+
+</Tab>
+<Tab value="JavaScript">
+
+For Node.js. A web page cannot call the API directly. Reads the Base64 from `script.txt` and saves the code to `script.luau`.
+
+```js
+import { readFile, writeFile } from "node:fs/promises";
+
+async function decompile(script) {
+  const response = await fetch("https://api.anotherware.net/v1/decompile", {
+    method: "POST",
+    headers: { "Content-Type": "text/plain" },
+    body: script,
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(text);
+  return text;
+}
+
+await writeFile("script.luau", await decompile(await readFile("script.txt", "utf8")));
+```
+
+</Tab>
+<Tab value="C++">
+
+Needs libcurl. Reads the Base64 from `script.txt` and saves the code to `script.luau`.
+
+```cpp
+#include <curl/curl.h>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <string>
+
+static size_t append(char* data, size_t, size_t size, void* out) {
+    static_cast<std::string*>(out)->append(data, size);
+    return size;
+}
+
+// Returns the HTTP status. `out` gets the code, or the error.
+long decompile(const std::string& script, std::string& out) {
+    long status = 0;
+    CURL* curl = curl_easy_init();
+    curl_slist* headers = curl_slist_append(nullptr, "Content-Type: text/plain");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.anotherware.net/v1/decompile");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(script.size()));
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, script.c_str());
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, append);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out);
+    curl_easy_perform(curl);
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    return status;
+}
+
+int main() {
+    std::ifstream file("script.txt");
+    std::string script{std::istreambuf_iterator<char>(file), {}}, out;
+    long status = decompile(script, out);
+    if (status != 200) {
+        std::cerr << status << ": " << out << "\n";
+        return 1;
+    }
+    std::ofstream("script.luau", std::ios::binary) << out;
+}
+```
+
+</Tab>
+</Tabs>
+
+Errors and limits are in the [Reference](/decompiler/reference).
